@@ -24,7 +24,13 @@ services:
       AUDIO_URL: http://audio:8080
       SCORE_URL: http://score:8080
       NODE_NO_WARNINGS: "1"
+      NODE_USE_ENV_PROXY: "1"
+      # The internet only through the VPN proxy (server/egress); our own services directly.
+      HTTP_PROXY: http://egress:3128
+      HTTPS_PROXY: http://egress:3128
+      NO_PROXY: localhost,127.0.0.1,api,audio,score,web,tunnel
     command: ["sh", "-c", "until [ -f api.js ]; do sleep 5; done; exec node api.js"]
+    networks: [default, egress]
     ports: ["127.0.0.1:8791:8791"]
     volumes:
       - ${GUITAR_DIR:-/srv/guitar}/api:/srv/api:ro
@@ -36,6 +42,11 @@ services:
     env_file: [{ path: "${GUITAR_DIR:-/srv/guitar}/audio.env", required: false }]
     environment:
       PORT: "8080"
+      # The internet only through the VPN proxy (server/egress); our own services directly.
+      HTTP_PROXY: http://egress:3128
+      HTTPS_PROXY: http://egress:3128
+      NO_PROXY: localhost,127.0.0.1,api,audio,score,web,tunnel
+    networks: [default, egress]
     volumes:
       - ${GUITAR_DIR:-/srv/guitar}/audio:/data
   score:
@@ -48,3 +59,7 @@ services:
     volumes:
       # The MuseScore account's cookies. Owned by the image's user (uid 1000).
       - ${GUITAR_DIR:-/srv/guitar}/score:/data
+networks:
+  # server/egress: started by up.sh before this stack.
+  egress:
+    external: true

@@ -19,6 +19,8 @@ mkdir -p "$GUITAR_DIR/api" "$GUITAR_DIR/data" "$GUITAR_DIR/audio" "$GUITAR_DIR/s
 chown 1000:1000 "$GUITAR_DIR/score" 2>/dev/null || true
 [ -f "$GUITAR_DIR/.env" ] || echo "ВНИМАНИЕ: нет $GUITAR_DIR/.env — без APP_PASSWORD войти не получится (README.md)" >&2
 rm -rf "$GUITAR_DIR/api"/* && cp -r dist-api/. "$GUITAR_DIR/api/"
+# The VPN proxy the services go out through (server/egress); its network must exist first.
+bash server/egress/up.sh
 (cd server/production && docker compose up -d --build >/dev/null && docker restart guitar-api >/dev/null)
 
 for _ in $(seq 20); do

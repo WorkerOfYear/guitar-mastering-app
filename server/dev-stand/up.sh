@@ -33,6 +33,8 @@ mv "$STAND_DIR/dist.new" "$STAND_DIR/dist"
 # The API, then restart its container (and Caddy, for a changed Caddyfile); `up -d --build` also starts the rest of the
 # stand and rebuilds the audio and score services when their code changed.
 rm -rf "$STAND_DIR/api"/* && cp -r dist-api/. "$STAND_DIR/api/"
+# The VPN proxy the services go out through (server/egress); its network must exist first.
+bash server/egress/up.sh
 (cd server/dev-stand && docker compose up -d --build >/dev/null && docker restart guitar-dev-api dev-stand-web-1 >/dev/null)
 
 # The stand must serve this build, and its API must answer.

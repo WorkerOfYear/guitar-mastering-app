@@ -1,0 +1,21 @@
+# The app's one way out to the internet, shared by the stand and production: a proxy at egress:3128 on the docker network
+# "egress", which leaves through the VPN in $EGRESS_DIR (default /srv/egress). Services that need YouTube, Instagram,
+# Telegram… join that network and get HTTPS_PROXY=http://egress:3128; they never know which VPN is behind it.
+# One proxy per server on purpose: two clients on one AmneziaWG/WireGuard key knock each other off. See README.md.
+#   bash server/egress/up.sh
+name: egress
+services:
+  egress:
+    build: .
+    container_name: egress
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      PORT: "3128"
+    volumes:
+      - ${EGRESS_DIR:-/srv/egress}:/config:ro
+      - ${HIDDIFY_CORE:-/usr/local/bin/hiddify-core}:/usr/local/bin/hiddify-core:ro
+    networks: [egress]
+networks:
+  egress:
+    name: egress
