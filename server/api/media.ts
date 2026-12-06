@@ -11,7 +11,7 @@ import { checkAuth, handle, HttpError } from "./lib.js";
 import { FILE_KEY, saveFile } from "./store.js";
 
 const TIMEOUT = 5 * 60_000;
-// The helpers' failures go out as 503: Cloudflare (the stand's tunnel) swaps a 502 or 504 for its own page, and the app
+// The helpers' failures go out as 503: a proxy in front of the API (Cloudflare, say) may swap a 502 or 504 for its own page, and the app
 // would show "Ошибка сервера 502" instead of the helper's message ("these scores are paid" and the like).
 const UNAVAILABLE = 503;
 

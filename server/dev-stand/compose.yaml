@@ -1,11 +1,10 @@
-# Test stand: the same services as production (server/production), with their own data, plus Caddy serving the built app
-# and a Cloudflare quick tunnel giving it an https address. Caddy is published on 127.0.0.1:8788 and is the tunnel's target;
-# the API asks the tunnel's metrics (tunnel:2000) for its current address and points the Telegram bot there (server/api/tunnel.ts);
+# Test stand: the same services as production (server/production), with their own data, plus Caddy serving the built app.
+# Caddy is published on 127.0.0.1:8788; Tailscale Funnel on the server gives it its public https address (README.md), which
+# the API points the Telegram bot at (PUBLIC_URL in .env, server/api/site.ts).
 # /api goes to the stand's API, which reaches its own audio and score services as audio:8080 / score:8080.
 # Nothing here depends on which checkout runs it: the Caddyfile, the built app and API, data and secrets live in $STAND_DIR
 # (default /srv/guitar-dev), put there by up.sh. Secrets as in production: .env (API), audio.env, score.env.
 #   bash server/dev-stand/up.sh
-#   docker compose logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
 services:
   web:
     image: caddy:2
@@ -30,13 +29,12 @@ services:
       DATA_DIR: /data
       AUDIO_URL: http://audio:8080
       SCORE_URL: http://score:8080
-      TUNNEL_METRICS: http://tunnel:2000
       NODE_NO_WARNINGS: "1"
       NODE_USE_ENV_PROXY: "1"
       # The internet only through the VPN proxy (server/egress); our own services directly.
       HTTP_PROXY: http://egress:3128
       HTTPS_PROXY: http://egress:3128
-      NO_PROXY: localhost,127.0.0.1,api,audio,score,web,tunnel
+      NO_PROXY: localhost,127.0.0.1,api,audio,score,web
     command: ["sh", "-c", "until [ -f api.js ]; do sleep 5; done; exec node api.js"]
     networks: [default, egress]
     volumes:
@@ -51,7 +49,7 @@ services:
       # The internet only through the VPN proxy (server/egress); our own services directly.
       HTTP_PROXY: http://egress:3128
       HTTPS_PROXY: http://egress:3128
-      NO_PROXY: localhost,127.0.0.1,api,audio,score,web,tunnel
+      NO_PROXY: localhost,127.0.0.1,api,audio,score,web
     networks: [default, egress]
     volumes:
       - ${STAND_DIR:-/srv/guitar-dev}/audio:/data
@@ -63,30 +61,6 @@ services:
       PORT: "8080"
     volumes:
       - ${STAND_DIR:-/srv/guitar-dev}/score:/data
-  tunnel:
-    image: cloudflare/cloudflared:latest
-    restart: unless-stopped
-    command: tunnel --no-autoupdate --protocol http2 --metrics 0.0.0.0:2000 --url http://web:80
-  # A quick tunnel Cloudflare has forgotten never comes back by itself: cloudflared keeps retrying the same dead address.
-  # /ready answers 503 while it has no connection; after 5 minutes of that a restart gets a new address, which the API
-  # then passes on to the bot (server/api/tunnel.ts). Needs the docker socket for the restart; opens no ports.
-  tunnel-watch:
-    image: docker:cli
-    restart: unless-stopped
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    command:
-      - sh
-      - -c
-      - |
-        fails=0
-        while sleep 60; do
-          if wget -q -T 10 -O /dev/null http://tunnel:2000/ready; then fails=0; else fails=$$((fails + 1)); fi
-          if [ "$$fails" -ge 5 ]; then
-            echo "tunnel: no connection for $$fails minutes, restarting"
-            docker restart dev-stand-tunnel-1 && fails=0
-          fi
-        done
 networks:
   # server/egress: started by up.sh before this stack.
   egress:

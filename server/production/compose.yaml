@@ -28,7 +28,7 @@ services:
       # The internet only through the VPN proxy (server/egress); our own services directly.
       HTTP_PROXY: http://egress:3128
       HTTPS_PROXY: http://egress:3128
-      NO_PROXY: localhost,127.0.0.1,api,audio,score,web,tunnel
+      NO_PROXY: localhost,127.0.0.1,api,audio,score,web
     command: ["sh", "-c", "until [ -f api.js ]; do sleep 5; done; exec node api.js"]
     networks: [default, egress]
     ports: ["127.0.0.1:8791:8791"]
@@ -45,7 +45,7 @@ services:
       # The internet only through the VPN proxy (server/egress); our own services directly.
       HTTP_PROXY: http://egress:3128
       HTTPS_PROXY: http://egress:3128
-      NO_PROXY: localhost,127.0.0.1,api,audio,score,web,tunnel
+      NO_PROXY: localhost,127.0.0.1,api,audio,score,web
     networks: [default, egress]
     volumes:
       - ${GUITAR_DIR:-/srv/guitar}/audio:/data

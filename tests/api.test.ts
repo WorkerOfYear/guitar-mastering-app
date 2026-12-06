@@ -9,7 +9,7 @@ import * as bot from "../server/api/telegram";
 import * as files from "../server/api/files";
 import * as session from "../server/api/session";
 import * as media from "../server/api/media";
-import { followTunnel } from "../server/api/tunnel";
+import { pointBotAtSite } from "../server/api/site";
 import { issueToken, webhookSecret } from "../server/api/lib";
 import { closeStore, kvGet, kvSet } from "../server/api/store";
 
@@ -174,37 +174,41 @@ describe("/api/video", () => {
   });
 });
 
-describe("following the stand's quick tunnel", () => {
-  let hostname = "one-two.trycloudflare.com";
+describe("pointing the bot at the public address", () => {
   beforeEach(() => {
     vi.stubEnv("SITE_URL", "");
-    vi.stubEnv("TUNNEL_METRICS", "http://tunnel:2000");
+    vi.stubEnv("PUBLIC_URL", "https://stand.example.ts.net");
     vi.stubGlobal("fetch", async (url: string, init?: { body: string }) => {
-      if (url === "http://tunnel:2000/quicktunnel") return Response.json({ hostname });
       sent.push({ method: url.split("/").pop()!, payload: JSON.parse(init!.body) });
       return Response.json({ ok: true, result: true });
     });
   });
 
-  it("points the bot at a new address once, and the reminder button follows", async () => {
-    expect(await followTunnel()).toBe("https://one-two.trycloudflare.com");
+  it("points the bot once, again when the address changes, and the reminder button follows", async () => {
+    expect(await pointBotAtSite()).toBe("https://stand.example.ts.net");
     expect(sent.map((s) => s.method)).toEqual(["setWebhook", "setChatMenuButton"]);
-    expect(sent[0].payload.url).toBe("https://one-two.trycloudflare.com/api/telegram");
-    await followTunnel();
+    expect(sent[0].payload.url).toBe("https://stand.example.ts.net/api/telegram");
+    await pointBotAtSite();
     expect(sent).toHaveLength(2); // same address: nothing to do
 
-    hostname = "three-four.trycloudflare.com";
-    await followTunnel();
+    vi.stubEnv("PUBLIC_URL", "https://other.example.ts.net/");
+    await pointBotAtSite();
     expect(sent.map((s) => s.method)).toEqual(["setWebhook", "setChatMenuButton", "setWebhook", "setChatMenuButton"]);
-    expect(sent.at(-1)!.payload.menu_button).toMatchObject({ web_app: { url: "https://three-four.trycloudflare.com/" } });
+    expect(sent.at(-1)!.payload.menu_button).toMatchObject({ web_app: { url: "https://other.example.ts.net/" } });
 
     kvSet("guitar:tg_owner", "42");
     expect((await (await remind.POST(new Request("http://127.0.0.1:8789/api/remind?test=1", { method: "POST", headers: { authorization: `Bearer ${auth}` } }))).json()).sent).toBe(true);
-    expect(sent.at(-1)!.payload.reply_markup).toMatchObject({ inline_keyboard: [[{ web_app: { url: "https://three-four.trycloudflare.com/" } }]] });
+    expect(sent.at(-1)!.payload.reply_markup).toMatchObject({ inline_keyboard: [[{ web_app: { url: "https://other.example.ts.net/" } }]] });
   });
-  it("does nothing without a tunnel to follow", async () => {
-    vi.stubEnv("TUNNEL_METRICS", "");
-    expect(await followTunnel()).toBeNull();
+  it("opens the app at SITE_URL when it lives elsewhere (production on Vercel)", async () => {
+    vi.stubEnv("SITE_URL", "https://app.example.com");
+    expect(await pointBotAtSite()).toBe("https://app.example.com");
+    expect(sent[0].payload.url).toBe("https://stand.example.ts.net/api/telegram");
+    expect(sent[1].payload.menu_button).toMatchObject({ web_app: { url: "https://app.example.com/" } });
+  });
+  it("does nothing without a public address", async () => {
+    vi.stubEnv("PUBLIC_URL", "");
+    expect(await pointBotAtSite()).toBeNull();
     expect(sent).toHaveLength(0);
   });
 });

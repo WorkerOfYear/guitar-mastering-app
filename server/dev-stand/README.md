@@ -16,13 +16,12 @@ bash server/dev-stand/up.sh
 - `STAND_DIR=…` — другая папка вместо `/srv/guitar-dev`.
 
 Стенд — тот же набор сервисов, что [production](../production/README.md) (API, звук из видео, ноты MuseScore),
-со своими данными, плюс Caddy и туннель Cloudflare: Caddy отдаёт сборку на `127.0.0.1:8788`, `/api/*` уходит в API
-стенда, туннель даёт https-адрес. Production-данные стенд не трогает.
+со своими данными, плюс Caddy: он отдаёт сборку на `127.0.0.1:8788`, `/api/*` уходит в API стенда, а публичный
+https-адрес даёт Tailscale Funnel (ниже). Production-данные стенд не трогает.
 
 Данные и секреты стенда — в `/srv/guitar-dev` (не в git, не зависит от того, из какого клона запущен `up.sh`):
-`.env` (`APP_PASSWORD` — пароль входа на стенд, `TAVILY_API_KEY`), `audio.env` (`AUDIO_KEY`), `score.env`
-(`SCORE_KEY`, `MS_EMAIL`, `MS_PASSWORD`), `data/`. После правки: `cd server/dev-stand && docker compose up -d --force-recreate api audio score`
-(без `tunnel` — иначе сменится адрес).
+`.env` (`APP_PASSWORD` — пароль входа на стенд, `PUBLIC_URL` — адрес стенда, `TAVILY_API_KEY`), `audio.env` (`AUDIO_KEY`), `score.env`
+(`SCORE_KEY`, `MS_EMAIL`, `MS_PASSWORD`), `data/`. После правки: `cd server/dev-stand && docker compose up -d --force-recreate api audio score`.
 
 ## Установка (один раз)
 
@@ -31,24 +30,17 @@ cd ~/guitar-mastering-app && git pull
 bash server/dev-stand/up.sh          # соберёт, поднимет контейнеры (docker compose up -d) и напечатает адрес
 ```
 
-Адрес туннеля меняется при каждом его перезапуске (перезагрузка сервера, пересоздание контейнера `tunnel`).
-Бот это отслеживает сам: API раз в минуту спрашивает у туннеля текущий адрес (`TUNNEL_METRICS`, `server/api/tunnel.ts`)
-и переставляет на него webhook и кнопку «Гитара» — открывай стенд из бота (нужен `TELEGRAM_BOT_TOKEN` в `.env`).
-Если Cloudflare забыл туннель (`Tunnel not found` в логах), сервис `tunnel-watch` через 5 минут без связи перезапустит
-его сам, а `up.sh` пишет `OK` только когда адрес открывается снаружи. Чтобы выключить туннель, останови и `tunnel-watch`.
-Узнать адрес вручную: `cd server/dev-stand && docker compose logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1`
+### Адрес стенда
 
-### Постоянный адрес
-
-Чтобы у стенда был постоянный публичный адрес вместо меняющегося адреса туннеля — Tailscale Funnel на сервере:
+Постоянный публичный адрес — Tailscale Funnel на сервере, сейчас https://artem-server.tail0fe1b7.ts.net:
 
 ```bash
 tailscale funnel --bg 8788       # один раз: https://<машина>.<сеть>.ts.net (нужен tailscale set --operator=$USER)
 ```
 
-и этот адрес в `/srv/guitar-dev/.env`: `PUBLIC_URL=https://<машина>.<сеть>.ts.net`, затем `bash server/dev-stand/up.sh`.
-С `PUBLIC_URL` API стенда наводит бота (webhook и кнопку меню) на него и за туннелем больше не следит.
-Сейчас стенд — https://artem-server.tail0fe1b7.ts.net. Туннель при этом продолжает работать, его адрес тоже открывается.
+Этот адрес — в `/srv/guitar-dev/.env`: `PUBLIC_URL=https://<машина>.<сеть>.ts.net`. API наводит на него бота
+(webhook и кнопку «Гитара», `server/api/site.ts`) — открывай стенд из бота (нужен `TELEGRAM_BOT_TOKEN` в `.env`),
+а `up.sh` пишет `OK` только когда адрес отдаёт свежую сборку. Без `PUBLIC_URL` стенд работает только на `127.0.0.1:8788`.
 
 Раньше стенд обновлялся из GitHub Actions по пушу в `dev`; это убрано. Секреты `STAND_*` в настройках репозитория
 и ключ `~/.ssh/github-dev-stand` на сервере больше не нужны — их можно удалить.
