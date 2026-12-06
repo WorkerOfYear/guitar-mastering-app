@@ -38,6 +38,18 @@ bash server/dev-stand/up.sh          # соберёт, поднимет конт
 его сам, а `up.sh` пишет `OK` только когда адрес открывается снаружи. Чтобы выключить туннель, останови и `tunnel-watch`.
 Узнать адрес вручную: `cd server/dev-stand && docker compose logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1`
 
+### Постоянный адрес
+
+Чтобы у стенда был постоянный публичный адрес вместо меняющегося адреса туннеля — Tailscale Funnel на сервере:
+
+```bash
+tailscale funnel --bg 8788       # один раз: https://<машина>.<сеть>.ts.net (нужен tailscale set --operator=$USER)
+```
+
+и этот адрес в `/srv/guitar-dev/.env`: `PUBLIC_URL=https://<машина>.<сеть>.ts.net`, затем `bash server/dev-stand/up.sh`.
+С `PUBLIC_URL` API стенда наводит бота (webhook и кнопку меню) на него и за туннелем больше не следит.
+Сейчас стенд — https://artem-server.tail0fe1b7.ts.net. Туннель при этом продолжает работать, его адрес тоже открывается.
+
 Раньше стенд обновлялся из GitHub Actions по пушу в `dev`; это убрано. Секреты `STAND_*` в настройках репозитория
 и ключ `~/.ssh/github-dev-stand` на сервере больше не нужны — их можно удалить.
 
