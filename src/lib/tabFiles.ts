@@ -3,7 +3,7 @@
 // A file saved offline waits in `pending` and goes up with the next sync (flushFiles); files from before the server
 // (only in IndexedDB) go up the same way. Keyed by library item id.
 
-import { apiFetch, failure } from "./api";
+import { API_URL, apiFetch, failure } from "./api";
 
 const DB = "guitar-files";
 const STORE = "tabs";
@@ -274,4 +274,20 @@ export async function loadInstagramVideo(itemId: string, code: string): Promise<
   return job;
 }
 
-export const deleteInstagramVideo = (itemId: string, code: string) => remove(instagramKey(itemId, code));
+// A YouTube video, downloaded by the server (mp4 up to 720p) and streamed from it: a lesson is too big to keep on the device.
+const youtubeKey = (itemId: string, id: string) => `${itemId}:yt:${id}`;
+
+/** A link to play the server's copy, or null while the server is still downloading it (the first ask starts that). */
+export async function youtubeVideoUrl(itemId: string, id: string): Promise<string | null> {
+  const r = await apiFetch(`/api/video?id=${encodeURIComponent(id)}&save=${encodeURIComponent(itemId)}`);
+  if (r.status === 202) return null;
+  if (!r.ok) throw new Error(await failure(r));
+  const { url } = (await r.json()) as { url: string };
+  return `${API_URL}${url}`;
+}
+
+/** Drops the item's downloaded copy of this video, when the video is replaced or removed. */
+export function deleteVideoFile(itemId: string, video: { instagramId?: string; youtubeId?: string }) {
+  if (video.instagramId) return remove(instagramKey(itemId, video.instagramId));
+  if (video.youtubeId) return remove(youtubeKey(itemId, video.youtubeId));
+}

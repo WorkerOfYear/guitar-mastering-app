@@ -4,21 +4,29 @@
 //   GET /api/video?ig=<Instagram code>&save=<item id>                         → the Instagram video as mp4, stored as the
 //       item's file "<item id>:ig:<code>" (the app plays it itself: Instagram's embed shows the account, likes and all,
 //       and often won't play on iPhones)
+//   GET /api/video?id=<YouTube id>&save=<item id>                             → { url, updatedAt } of the YouTube video stored
+//       as "<item id>:yt:<id>" (mp4 up to 720p), or 202 { pending: true } while the server downloads it — the first call
+//       starts that; a lesson can be hundreds of MB, too big to wait for in one request or to keep on a phone. The url is
+//       /api/stream?… (stream below): a link signed for that file, which a <video> plays and seeks in.
 //   GET /api/score?type=<pdf|midi|mp3|musicxml>&url=<musescore link>         → a score from server/score-download
 // AUDIO_URL / SCORE_URL: where they are (http://audio:8080 and http://score:8080 in the compose files; the defaults are
 // their ports when run on their own); AUDIO_KEY / SCORE_KEY: their keys (audio.env and score.env next to .env).
-import { checkAuth, handle, HttpError } from "./lib.js";
-import { FILE_KEY, saveFile } from "./store.js";
+import fs from "node:fs";
+import type http from "node:http";
+import { checkAuth, checkLink, handle, HttpError, json, signedLink } from "./lib.js";
+import { fileInfo, FILE_KEY, saveFile, saveFileStream, storedPath } from "./store.js";
 
 const TIMEOUT = 5 * 60_000;
+// A lesson: the helper downloads and merges it before sending a byte (its own limit is 20 minutes), then we save it.
+const LESSON_TIMEOUT = 30 * 60_000;
 // The helpers' failures go out as 503: a proxy in front of the API (Cloudflare, say) may swap a 502 or 504 for its own page, and the app
 // would show "Ошибка сервера 502" instead of the helper's message ("these scores are paid" and the like).
 const UNAVAILABLE = 503;
 
-async function forward(url: string, key: string, expose: string[]) {
+async function ask(url: string, key: string, timeout = TIMEOUT) {
   let r: Response;
   try {
-    r = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(TIMEOUT) });
+    r = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeout) });
   } catch {
     throw new HttpError(UNAVAILABLE, "Сервер не отвечает — он запущен?");
   }
@@ -34,6 +42,11 @@ async function forward(url: string, key: string, expose: string[]) {
     if (r.status === 401) throw new HttpError(UNAVAILABLE, "Ключ сервера не совпал — проверь audio.env / score.env");
     throw new HttpError(r.status >= 500 ? UNAVAILABLE : r.status, error);
   }
+  return r;
+}
+
+async function forward(url: string, key: string, expose: string[]) {
+  const r = await ask(url, key);
   const headers: Record<string, string> = { "Content-Type": r.headers.get("content-type") || "application/octet-stream", "Cache-Control": "no-store" };
   for (const h of expose) {
     const v = r.headers.get(h);
@@ -43,16 +56,22 @@ async function forward(url: string, key: string, expose: string[]) {
 }
 
 const base = (env: string | undefined, fallback: string) => (env || fallback).replace(/\/+$/, "");
+const audioBase = () => base(process.env.AUDIO_URL, "http://127.0.0.1:8787");
+
+function audioKey() {
+  const key = process.env.AUDIO_KEY;
+  if (!key) throw new HttpError(503, "Сервер звука не подключён: задай AUDIO_KEY в audio.env");
+  return key;
+}
 
 export const audio = handle(async (req) => {
   await checkAuth(req);
-  const key = process.env.AUDIO_KEY;
-  if (!key) throw new HttpError(503, "Сервер звука не подключён: задай AUDIO_KEY в audio.env");
+  const key = audioKey();
   const q = new URL(req.url).searchParams;
   const id = q.get("id");
   const ig = q.get("ig");
   const query = ig ? `ig=${encodeURIComponent(ig)}` : `id=${encodeURIComponent(id ?? "")}`;
-  const { data, headers } = await forward(`${base(process.env.AUDIO_URL, "http://127.0.0.1:8787")}/audio?${query}`, key, ["X-Title"]);
+  const { data, headers } = await forward(`${audioBase()}/audio?${query}`, key, ["X-Title"]);
   const save = q.get("save");
   if (save && FILE_KEY.test(save)) {
     const type = headers["Content-Type"];
@@ -63,19 +82,92 @@ export const audio = handle(async (req) => {
   return new Response(data, { headers });
 });
 
+// YouTube downloads in progress, and how the last one of each file failed (told once, then the next call tries again).
+const lessons = new Map<string, Promise<void>>();
+const lessonErrors = new Map<string, string>();
+
+function startLesson(file: string, id: string, key: string) {
+  const job = (async () => {
+    const r = await ask(`${audioBase()}/video?id=${encodeURIComponent(id)}`, key, LESSON_TIMEOUT);
+    if (!r.body) throw new HttpError(UNAVAILABLE, "Сервер звука прислал пустой ответ");
+    const title = decodeURIComponent(r.headers.get("x-title") ?? "") || id;
+    await saveFileStream(file, r.body, r.headers.get("content-type") || "video/mp4", { name: `${title}.mp4` });
+  })()
+    .catch((e: Error) => {
+      lessonErrors.set(file, e.message);
+      console.error(`video ${id}:`, e.message);
+    })
+    .finally(() => lessons.delete(file));
+  lessons.set(file, job);
+}
+
 export const video = handle(async (req) => {
   await checkAuth(req);
-  const key = process.env.AUDIO_KEY;
-  if (!key) throw new HttpError(503, "Сервер звука не подключён: задай AUDIO_KEY в audio.env");
+  const key = audioKey();
   const q = new URL(req.url).searchParams;
-  const ig = q.get("ig") ?? "";
   const save = q.get("save") ?? "";
+  const id = q.get("id");
+  if (id !== null) {
+    const file = `${save}:yt:${id}`;
+    if (!/^[\w-]{11}$/.test(id) || !FILE_KEY.test(file)) throw new HttpError(400, "Нужны id=<id видео YouTube> и save=<id элемента>");
+    const info = fileInfo(file);
+    if (info) return json({ url: signedLink("/api/stream", file), updatedAt: info.updatedAt });
+    if (!lessons.has(file)) {
+      const error = lessonErrors.get(file);
+      if (error !== undefined) {
+        lessonErrors.delete(file);
+        throw new HttpError(UNAVAILABLE, error);
+      }
+      startLesson(file, id, key);
+    }
+    return json({ pending: true }, 202);
+  }
+  const ig = q.get("ig") ?? "";
   const file = `${save}:ig:${ig}`;
   if (!/^[\w-]{5,64}$/.test(ig) || !FILE_KEY.test(file)) throw new HttpError(400, "Нужны ig=<код поста> и save=<id элемента>");
-  const { data, headers } = await forward(`${base(process.env.AUDIO_URL, "http://127.0.0.1:8787")}/video?ig=${encodeURIComponent(ig)}`, key, []);
+  const { data, headers } = await forward(`${audioBase()}/video?ig=${encodeURIComponent(ig)}`, key, []);
   headers["X-Updated"] = String(saveFile(file, data, headers["Content-Type"], null).updatedAt);
   return new Response(data, { headers });
 });
+
+/**
+ * GET|HEAD /api/stream?key=<file>&exp=…&sig=… — a stored YouTube video by the link /api/video gave, with Range, so the
+ * player starts at once and seeks without loading the whole file. Served by main.ts straight from the disk: the other
+ * routes build the whole answer in memory.
+ */
+export function stream(req: http.IncomingMessage, res: http.ServerResponse, url: URL, cors: Record<string, string>) {
+  const q = url.searchParams;
+  const key = q.get("key") ?? "";
+  const fail = (status: number, error: string) => {
+    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...cors });
+    res.end(JSON.stringify({ error }));
+  };
+  if (!key.includes(":yt:") || !checkLink(key, q.get("exp") ?? "", q.get("sig") ?? "")) return fail(403, "Ссылка на видео устарела — открой его заново");
+  const info = fileInfo(key);
+  const file = storedPath(key);
+  if (!info || !file) return fail(404, "Видео нет на сервере");
+  const size = fs.statSync(file).size;
+  const headers: Record<string, string> = { "Content-Type": info.mime, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=86400", ...cors };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ""));
+  let start = 0;
+  let end = size - 1;
+  if (range && (range[1] || range[2])) {
+    if (range[1]) {
+      start = Number(range[1]);
+      if (range[2]) end = Math.min(Number(range[2]), size - 1);
+    } else start = Math.max(0, size - Number(range[2])); // "bytes=-N": the last N bytes
+    if (start > end || start >= size) {
+      res.writeHead(416, { "Content-Range": `bytes */${size}`, ...cors });
+      return res.end();
+    }
+    res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(end - start + 1) });
+  } else res.writeHead(200, { ...headers, "Content-Length": String(size) });
+  if (req.method === "HEAD") return res.end();
+  const body = fs.createReadStream(file, { start, end });
+  body.on("error", () => res.destroy());
+  res.on("close", () => body.destroy());
+  body.pipe(res);
+}
 
 export const score = handle(async (req) => {
   await checkAuth(req);

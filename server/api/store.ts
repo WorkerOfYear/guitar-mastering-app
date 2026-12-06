@@ -2,6 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 let db: DatabaseSync | null = null;
 let dir = "";
@@ -111,6 +113,36 @@ export function saveFile(key: string, data: Uint8Array, mime: string, meta: Reco
     )
     .run(key, mime, meta ? JSON.stringify(meta) : null, data.byteLength, updatedAt);
   return { key, mime, meta, size: data.byteLength, updatedAt };
+}
+
+/** Like saveFile, for a body too big to hold in memory (a downloaded video): streamed to disk as it arrives. */
+export async function saveFileStream(key: string, body: ReadableStream<Uint8Array>, mime: string, meta: Record<string, unknown> | null = null): Promise<FileInfo> {
+  open();
+  const target = filePath(key);
+  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    await pipeline(Readable.fromWeb(body as import("node:stream/web").ReadableStream<Uint8Array>), fs.createWriteStream(tmp));
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+  fs.renameSync(tmp, target);
+  const size = fs.statSync(target).size;
+  const updatedAt = Date.now();
+  open()
+    .prepare(
+      `INSERT INTO files (key, mime, meta, size, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET mime = excluded.mime, meta = excluded.meta, size = excluded.size, updated_at = excluded.updated_at`,
+    )
+    .run(key, mime, meta ? JSON.stringify(meta) : null, size, updatedAt);
+  return { key, mime, meta, size, updatedAt };
+}
+
+/** Where a stored file is on disk, to stream it in parts; null if there is no such file. */
+export function storedPath(key: string): string | null {
+  if (!fileInfo(key)) return null;
+  const p = filePath(key);
+  return fs.existsSync(p) ? p : null;
 }
 
 export function deleteFile(key: string) {

@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +14,9 @@ import * as media from "../server/api/media";
 import { pointBotAtSite } from "../server/api/site";
 import { issueToken, webhookSecret } from "../server/api/lib";
 import { closeStore, kvGet, kvSet } from "../server/api/store";
+
+// The real fetch, for requests to a server a test starts (fetch is stubbed below for the helpers and Telegram).
+const realFetch = globalThis.fetch;
 
 // A fresh SQLite in a temp folder and a fake Telegram, so the handlers run end to end.
 const sent: { method: string; payload: Record<string, unknown> }[] = [];
@@ -171,6 +176,74 @@ describe("/api/video", () => {
     expect(stored.headers.get("x-updated")).toBe(r.headers.get("x-updated"));
     expect((await media.video(req("/api/video?ig=../x&save=song-1"))).status).toBe(400);
     expect((await media.video(req("/api/video?ig=DejleJDxYHu&save=song-1", { token: null }))).status).toBe(401);
+  });
+});
+
+describe("YouTube videos: downloaded once by the server, played by a signed link", () => {
+  const video = new Uint8Array(1000).map((_, i) => i % 256);
+  const path = "/api/video?id=dQw4w9WgXcQ&save=song-1";
+
+  async function serveStream() {
+    const server = http.createServer((rq, rs) => media.stream(rq, rs, new URL(rq.url ?? "/", "http://x"), {}));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  }
+
+  /** Asks until the download is over. */
+  async function settle() {
+    for (let i = 0; i < 100; i++) {
+      const r = await media.video(req(path));
+      if (r.status !== 202) return r;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error("still downloading");
+  }
+
+  it("answers 202 while downloading, then a link that plays in parts", async () => {
+    vi.stubEnv("AUDIO_KEY", "audio-key");
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      calls.push(url);
+      return new Response(video, { headers: { "Content-Type": "video/mp4", "X-Title": encodeURIComponent("Урок") } });
+    });
+    expect((await media.video(req(path))).status).toBe(202);
+    const r = await settle();
+    expect(r.status).toBe(200);
+    expect(calls).toEqual(["http://127.0.0.1:8787/video?id=dQw4w9WgXcQ"]); // one download, however often asked
+    const { url } = (await r.json()) as { url: string };
+    expect(url).toMatch(/^\/api\/stream\?key=song-1%3Ayt%3AdQw4w9WgXcQ&exp=\d+&sig=/);
+
+    const { server, base } = await serveStream();
+    try {
+      const whole = await realFetch(base + url);
+      expect(whole.status).toBe(200);
+      expect(new Uint8Array(await whole.arrayBuffer())).toEqual(video);
+      const part = await realFetch(base + url, { headers: { Range: "bytes=100-199" } });
+      expect(part.status).toBe(206);
+      expect(part.headers.get("content-range")).toBe("bytes 100-199/1000");
+      expect(new Uint8Array(await part.arrayBuffer())).toEqual(video.slice(100, 200));
+      expect((await realFetch(base + url.replace(/sig=[^&]+/, "sig=forged"))).status).toBe(403);
+      expect((await realFetch(base + url.replace("yt%3AdQw4w9WgXcQ", "yt%3Aother123456"))).status).toBe(403);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("tells a failed download once, then tries again", async () => {
+    vi.stubEnv("AUDIO_KEY", "audio-key");
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls++;
+      return new Response(JSON.stringify({ error: "Sign in to confirm you’re not a bot" }), { status: 502 });
+    });
+    expect((await media.video(req(path))).status).toBe(202);
+    const failed = await settle();
+    expect(failed.status).toBe(503);
+    expect(((await failed.json()) as { error: string }).error).toContain("not a bot");
+    expect((await media.video(req(path))).status).toBe(202);
+    await settle();
+    expect(calls).toBe(2);
+    expect((await media.video(req("/api/video?id=short&save=song-1"))).status).toBe(400);
   });
 });
 

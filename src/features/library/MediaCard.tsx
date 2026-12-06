@@ -1,5 +1,4 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
 import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
 import {
@@ -36,7 +35,7 @@ import { choiceOf, theoryView } from "@/music/theoryView";
 import type { ScoreInfo } from "@/components/tab/TabPlayer";
 import { TabViewSwitch } from "@/components/tab/TabViewSwitch";
 import { audio } from "@/audio/player";
-import { cacheAudioFile, deleteAudioFile, deleteInstagramVideo, deleteTabFile, loadAudioFile, loadTabFile, saveAudioFile, saveTabFile } from "@/lib/tabFiles";
+import { cacheAudioFile, deleteAudioFile, deleteTabFile, deleteVideoFile, loadAudioFile, loadTabFile, saveAudioFile, saveTabFile } from "@/lib/tabFiles";
 import { audioBlob, downloadAudio } from "@/lib/audioType";
 import { detectSync } from "./AudioSync";
 import { SectionStrip } from "./SectionStrip";
@@ -307,15 +306,6 @@ export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "
       setGrabbing(false);
     }
   };
-  // Right after creating an item with a video: take its sound without asking.
-  const location = useLocation();
-  const autoGrab = useRef((location.state as { grabAudio?: boolean } | null)?.grabAudio);
-  useEffect(() => {
-    if (!autoGrab.current) return;
-    autoGrab.current = false;
-    void grabAudio();
-  }, []);
-
   // Sheet music from the MuseScore link attached to the item, taken by the user's server (server/score-download).
   const scoreReady = useAuth((s) => s.server.score);
   const scoreLink = museScoreLink(item.links);
@@ -389,7 +379,7 @@ export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "
     const v = parseVideo(videoUrl);
     if (!v) return toast.error("Не похоже на ссылку YouTube или Instagram");
     const url = withScheme(videoUrl);
-    if (item.video?.instagramId && item.video.instagramId !== v.instagramId) void deleteInstagramVideo(item.id, item.video.instagramId);
+    if (item.video && (item.video.instagramId !== v.instagramId || item.video.youtubeId !== v.youtubeId)) void deleteVideoFile(item.id, item.video);
     updateItem(item.id, { video: v, links: item.links.includes(url) ? item.links : [...item.links, url] });
     setVideoUrl("");
     setEditVideo(false);
@@ -564,7 +554,7 @@ export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "
               <IconAction
                 label="Удалить видео"
                 onClick={() => {
-                  if (item.video?.instagramId) void deleteInstagramVideo(item.id, item.video.instagramId);
+                  if (item.video) void deleteVideoFile(item.id, item.video);
                   updateItem(item.id, { video: undefined });
                 }}
               >

@@ -1,8 +1,9 @@
 """
 Video audio for the guitar app: GET /audio?id=<YouTube video id> or /audio?ig=<Instagram shortcode>
-with "Authorization: Bearer <KEY>" returns the video's audio (m4a when the site has it). GET /video?ig=<shortcode>
-returns an Instagram video as mp4 (H.264 + AAC, which iPhones play), so the app shows it in its own player. Only ids are
-accepted, so the server can't be used to fetch arbitrary URLs. Personal use: one key, two downloads at a time.
+with "Authorization: Bearer <KEY>" returns the video's audio (m4a when the site has it). GET /video?ig=<shortcode> or
+/video?id=<YouTube id> returns the video as mp4 (H.264 + AAC, which iPhones play; YouTube at most 720p), so the app shows
+it in its own player. Only ids are accepted, so the server can't be used to fetch arbitrary URLs. Personal use: one key,
+two downloads at a time.
 """
 
 import json
@@ -20,18 +21,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 KEY = os.environ.get("AUDIO_KEY") or os.environ.get("KEY", "")
 PORT = int(os.environ.get("PORT", "8080"))
 MAX_MINUTES = int(os.environ.get("MAX_MINUTES", "30"))
+# YouTube videos are lessons: allowed longer and bigger than audio or reels.
+MAX_VIDEO_MINUTES = int(os.environ.get("MAX_VIDEO_MINUTES", "60"))
 YTDLP = os.environ.get("YTDLP", "yt-dlp")
 VIDEO_ID = re.compile(r"^[\w-]{11}$")
 INSTAGRAM_ID = re.compile(r"^[\w-]{5,64}$")
-# Instagram often wants a signed-in session; a cookies.txt exported from the browser can be mounted here.
+# Instagram, and YouTube on a server's IP ("Sign in to confirm you're not a bot"), want a signed-in session: a cookies.txt
+# exported from the browser (instagram.com and/or youtube.com, Netscape format) can be mounted here.
 COOKIES = os.environ.get("COOKIES", "/data/cookies.txt")
 slots = threading.BoundedSemaphore(2)
 
 TYPES = {"m4a": "audio/mp4", "webm": "audio/webm", "mp3": "audio/mpeg", "opus": "audio/ogg", "mp4": "video/mp4"}
-# Audio only; for /video one file with picture and sound (no ffmpeg here to merge separate streams), mp4 first —
-# Instagram's progressive mp4 is H.264, its separate DASH streams are VP9.
+# Audio only. Instagram video: its progressive mp4 (H.264; its separate DASH streams are VP9). YouTube video: H.264 picture
+# up to 720p plus m4a sound, merged into one mp4 by ffmpeg (YouTube has no single-file mp4 above 360p).
 AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio"
-VIDEO_FORMAT = "b[ext=mp4]/b"
+IG_VIDEO_FORMAT = "b[ext=mp4]/b"
+YT_VIDEO_FORMAT = "bv*[vcodec^=avc1][height<=720]+ba[ext=m4a]/b[ext=mp4][height<=720]/b[height<=720]"
 
 
 def update_forever():
@@ -41,21 +46,25 @@ def update_forever():
         time.sleep(24 * 3600)
 
 
-def download(url, folder, fmt=AUDIO_FORMAT):
+def download(url, folder, fmt=AUDIO_FORMAT, lesson=False):
+    """lesson: a YouTube video, merged into one mp4 (index first, so it plays while loading), with longer limits."""
     cookies = ["--cookies", COOKIES] if os.path.isfile(COOKIES) else []
+    minutes, size, timeout = (MAX_VIDEO_MINUTES, "800M", 1200) if lesson else (MAX_MINUTES, "60M", 240)
+    merge = ["--merge-output-format", "mp4", "--postprocessor-args", "Merger+ffmpeg:-movflags +faststart"] if lesson else []
     return subprocess.run(
         [
             YTDLP, "--no-playlist", "--quiet", "--no-warnings",
             "--retries", "5", "--fragment-retries", "5", "--extractor-retries", "3",
             "-f", fmt,
-            "--match-filter", f"duration <=? {MAX_MINUTES * 60}",  # "?": Instagram often gives no duration
-            "--max-filesize", "60M",
+            *merge,
+            "--match-filter", f"duration <=? {minutes * 60}",  # "?": Instagram often gives no duration
+            "--max-filesize", size,
             "--print", "after_move:%(title)s",
             "-o", os.path.join(folder, "media.%(ext)s"),
             *cookies,
             url,
         ],
-        capture_output=True, text=True, timeout=240,
+        capture_output=True, text=True, timeout=timeout,
     )
 
 
@@ -97,9 +106,8 @@ class Handler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(url.query)
         video = query.get("id", [""])[0]
         post = query.get("ig", [""])[0]
-        if want_video and not INSTAGRAM_ID.match(post):
-            return self.fail(400, "Видео — только из Instagram: нужен ig=<код поста>")
-        if VIDEO_ID.match(video) and not want_video:
+        lesson = want_video and bool(VIDEO_ID.match(video))
+        if VIDEO_ID.match(video):
             source = f"https://www.youtube.com/watch?v={video}"
         elif INSTAGRAM_ID.match(post):
             video, source = post, f"https://www.instagram.com/reel/{post}/"
@@ -113,7 +121,8 @@ class Handler(BaseHTTPRequestHandler):
             for attempt in range(2):  # the site sometimes refuses once; a second run usually goes through
                 shutil.rmtree(tmp, ignore_errors=True)
                 os.makedirs(tmp, exist_ok=True)
-                r = download(source, tmp, VIDEO_FORMAT if want_video else AUDIO_FORMAT)
+                fmt = (YT_VIDEO_FORMAT if lesson else IG_VIDEO_FORMAT) if want_video else AUDIO_FORMAT
+                r = download(source, tmp, fmt, lesson)
                 if r.returncode == 0 and os.listdir(tmp):
                     break
                 time.sleep(2)

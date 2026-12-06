@@ -10,7 +10,6 @@ import { withScheme } from "@/lib/youtubeLink";
 import { parseVideo } from "@/lib/videoLink";
 import { saveTabFile } from "@/lib/tabFiles";
 import { fileTitle, songQuery, youtubeTitle } from "@/lib/titles";
-import { useAuth } from "@/store/auth";
 import { useData } from "@/store/data";
 import type { BlockId } from "@/shared/types";
 
@@ -53,16 +52,12 @@ export function NewPiecePage() {
     if (videoError) return;
     setBusy(true);
     try {
-      // A video and our audio server: the card takes the sound from the video right away and binds it to the tabs
-      // (a "Табы и ноты" block is added after the video if it isn't there).
-      const grabAudio = !!video && useAuth.getState().server.audio;
-      const withAudio: BlockId[] = grabAudio && !has("score") ? blocks.flatMap((b) => (b === "video" ? ["video", "score"] : [b])) : blocks;
       const id = addItem({
         title: finalTitle,
         type: "song",
         // No queue/active choice any more: what gets played is set in the plan builder.
         status: "active",
-        blocks: withAudio,
+        blocks,
         sections: [],
         links: video ? [withScheme(videoUrl)] : [],
         ...(video ? { video } : {}),
@@ -72,7 +67,7 @@ export function NewPiecePage() {
         await saveTabFile(id, await tabFile.arrayBuffer());
         updateItem(id, { tabFile: { name: tabFile.name, size: tabFile.size } });
       }
-      navigate(`/library/${id}`, { replace: true, state: { grabAudio, fresh: true } });
+      navigate(`/library/${id}`, { replace: true, state: { fresh: true } });
     } catch (e) {
       toast.error("Не удалось сохранить файл", { description: (e as Error).message });
       setBusy(false);

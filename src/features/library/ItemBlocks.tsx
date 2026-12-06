@@ -9,7 +9,7 @@ import { addBlockPatch, blocksOf, isExercise, removeBlockPatch } from "@/lib/lib
 import { choiceOf, theoryView } from "@/music/theoryView";
 import { withScheme } from "@/lib/youtubeLink";
 import { parseVideo, videoSite } from "@/lib/videoLink";
-import { deleteInstagramVideo } from "@/lib/tabFiles";
+import { deleteVideoFile } from "@/lib/tabFiles";
 import { useData } from "@/store/data";
 import type { BlockId, Item } from "@/shared/types";
 import { BlockPicker, BlockShell, EXERCISE_BLOCKS, PIECE_BLOCKS } from "./blocks";
@@ -124,7 +124,7 @@ export function VideoBlock({ item, update }: { item: Item; update: (patch: Parti
   const save = () => {
     if (!parsed) return;
     const link = withScheme(url);
-    if (item.video?.instagramId && item.video.instagramId !== parsed.instagramId) void deleteInstagramVideo(item.id, item.video.instagramId);
+    if (item.video && (item.video.instagramId !== parsed.instagramId || item.video.youtubeId !== parsed.youtubeId)) void deleteVideoFile(item.id, item.video);
     update({ video: parsed, links: item.links.includes(link) ? item.links : [...item.links, link] });
     setUrl("");
     setEdit(false);

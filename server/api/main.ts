@@ -63,6 +63,8 @@ http
       res.writeHead(204, CORS);
       return res.end();
     }
+    // Videos go out in parts straight from the disk, not through a Response built in memory.
+    if (url.pathname === "/api/stream" && (method === "GET" || method === "HEAD")) return media.stream(req, res, url, CORS);
     const fn = ROUTES[url.pathname]?.[method];
     try {
       let r: Response;

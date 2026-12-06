@@ -87,6 +87,18 @@ export function checkToken(req: Request) {
   if (!exp || !sig || Number(exp) < Date.now() / 1000 || !safeEqual(sig, sign(exp))) throw new HttpError(401, "Нужно войти заново");
 }
 
+// A <video> can't send the Authorization header, so a stored video is played from a link signed for its file key, valid
+// until `exp` (unix seconds). Also tied to APP_PASSWORD: changing it voids the links along with the devices.
+const linkSig = (key: string, exp: string) => crypto.createHmac("sha256", authSecret()).update(`link:${key}:${exp}`).digest("base64url");
+
+export function signedLink(path: string, key: string, days = 2) {
+  const exp = String(Math.floor(Date.now() / 1000) + days * 86400);
+  return `${path}?key=${encodeURIComponent(key)}&exp=${exp}&sig=${linkSig(key, exp)}`;
+}
+
+export const checkLink = (key: string, exp: string, sig: string) =>
+  !!key && !!exp && !!sig && Number(exp) >= Date.now() / 1000 && safeEqual(sig, linkSig(key, exp));
+
 // Telegram Mini App launch data, signed with the bot token:
 // https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
 export function verifyInitData(initData: string, maxAgeSec = 7 * 24 * 3600): { id: number } | null {
