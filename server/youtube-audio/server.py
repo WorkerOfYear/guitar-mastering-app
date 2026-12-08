@@ -22,7 +22,8 @@ KEY = os.environ.get("AUDIO_KEY") or os.environ.get("KEY", "")
 PORT = int(os.environ.get("PORT", "8080"))
 MAX_MINUTES = int(os.environ.get("MAX_MINUTES", "30"))
 # YouTube videos are lessons: allowed longer and bigger than audio or reels.
-MAX_VIDEO_MINUTES = int(os.environ.get("MAX_VIDEO_MINUTES", "60"))
+MAX_VIDEO_MINUTES = int(os.environ.get("MAX_VIDEO_MINUTES", "30"))
+MAX_VIDEO_MB = int(os.environ.get("MAX_VIDEO_MB", "400"))
 YTDLP = os.environ.get("YTDLP", "yt-dlp")
 VIDEO_ID = re.compile(r"^[\w-]{11}$")
 INSTAGRAM_ID = re.compile(r"^[\w-]{5,64}$")
@@ -46,10 +47,29 @@ def update_forever():
         time.sleep(24 * 3600)
 
 
+def over_limit(url):
+    """Why a YouTube video is too long or too big to download (None when it fits, or when YouTube didn't say)."""
+    cookies = ["--cookies", COOKIES] if os.path.isfile(COOKIES) else []
+    try:
+        r = subprocess.run(
+            [YTDLP, "--no-playlist", "--quiet", "--no-warnings", "--skip-download", "-f", YT_VIDEO_FORMAT,
+             "--print", "%(duration|0)s %(filesize,filesize_approx|0)s", *cookies, url],
+            capture_output=True, text=True, timeout=120,
+        )
+        duration, size = (float(x) for x in r.stdout.split()[:2])
+    except (subprocess.TimeoutExpired, ValueError):
+        return None
+    if duration > MAX_VIDEO_MINUTES * 60:
+        return f"Видео длиннее {MAX_VIDEO_MINUTES} минут (в этом {round(duration / 60)} мин)"
+    if size > MAX_VIDEO_MB * 1024 * 1024:
+        return f"Видео больше {MAX_VIDEO_MB} МБ (в этом около {round(size / 1024 / 1024)} МБ)"
+    return None
+
+
 def download(url, folder, fmt=AUDIO_FORMAT, lesson=False):
     """lesson: a YouTube video, merged into one mp4 (index first, so it plays while loading), with longer limits."""
     cookies = ["--cookies", COOKIES] if os.path.isfile(COOKIES) else []
-    minutes, size, timeout = (MAX_VIDEO_MINUTES, "800M", 1200) if lesson else (MAX_MINUTES, "60M", 240)
+    minutes, size, timeout = (MAX_VIDEO_MINUTES, f"{MAX_VIDEO_MB}M", 1200) if lesson else (MAX_MINUTES, "60M", 240)
     merge = ["--merge-output-format", "mp4", "--postprocessor-args", "Merger+ffmpeg:-movflags +faststart"] if lesson else []
     return subprocess.run(
         [
@@ -117,6 +137,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(503, "Сервер занят, попробуй через минуту")
         tmp = tempfile.mkdtemp()
         try:
+            # A lesson over the limits isn't downloaded at all: 413, which the API remembers and the app shows.
+            limit = over_limit(source) if lesson else None
+            if limit:
+                return self.fail(413, limit)
             r = None
             for attempt in range(2):  # the site sometimes refuses once; a second run usually goes through
                 shutil.rmtree(tmp, ignore_errors=True)
@@ -128,6 +152,9 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(2)
             files = os.listdir(tmp)
             if r.returncode != 0 or not files:
+                if lesson and not r.stderr.strip():
+                    # Turned down by --match-filter / --max-filesize, which say nothing.
+                    return self.fail(413, f"Видео длиннее {MAX_VIDEO_MINUTES} минут или больше {MAX_VIDEO_MB} МБ")
                 reason = (r.stderr.strip().splitlines() or ["видео длиннее лимита или недоступно"])[-1]
                 return self.fail(502, f"Не удалось скачать: {reason}")
             path = os.path.join(tmp, files[0])

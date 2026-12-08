@@ -85,6 +85,8 @@ export const audio = handle(async (req) => {
 // YouTube downloads in progress, and how the last one of each file failed (told once, then the next call tries again).
 const lessons = new Map<string, Promise<void>>();
 const lessonErrors = new Map<string, string>();
+// Videos over the length or size limit: told every time, never tried again (until the API restarts).
+const lessonLimits = new Map<string, string>();
 
 function startLesson(file: string, id: string, key: string) {
   const job = (async () => {
@@ -94,7 +96,8 @@ function startLesson(file: string, id: string, key: string) {
     await saveFileStream(file, r.body, r.headers.get("content-type") || "video/mp4", { name: `${title}.mp4` });
   })()
     .catch((e: Error) => {
-      lessonErrors.set(file, e.message);
+      if (e instanceof HttpError && e.status === 413) lessonLimits.set(file, e.message);
+      else lessonErrors.set(file, e.message);
       console.error(`video ${id}:`, e.message);
     })
     .finally(() => lessons.delete(file));
@@ -112,6 +115,8 @@ export const video = handle(async (req) => {
     if (!/^[\w-]{11}$/.test(id) || !FILE_KEY.test(file)) throw new HttpError(400, "Нужны id=<id видео YouTube> и save=<id элемента>");
     const info = fileInfo(file);
     if (info) return json({ url: signedLink("/api/stream", file), updatedAt: info.updatedAt });
+    const limit = lessonLimits.get(file);
+    if (limit) throw new HttpError(413, limit);
     if (!lessons.has(file)) {
       const error = lessonErrors.get(file);
       if (error !== undefined) {

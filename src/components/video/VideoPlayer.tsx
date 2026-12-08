@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
-import { ExternalLink, LoaderCircle } from "lucide-react";
+import { ExternalLink, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { PlayerControl } from "@/components/tab/TabPlayer";
 import type { VideoLink } from "@/shared/types";
 import { loadInstagramVideo, youtubeVideoUrl } from "@/lib/tabFiles";
@@ -31,6 +31,8 @@ function YouTubeVideo({ itemId, videoId, start, ...own }: Own & { itemId: string
   // undefined: asking the server; null: not downloaded yet (or it failed) — YouTube's player meanwhile.
   const [url, setUrl] = useState<string | null | undefined>(undefined);
   const [note, setNote] = useState("");
+  // The video is over the server's limits: it always plays through YouTube.
+  const [tooBig, setTooBig] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,10 +42,11 @@ function YouTubeVideo({ itemId, videoId, start, ...own }: Own & { itemId: string
         setUrl(u);
         if (!u) setNote("Видео скачивается на сервер — в следующий раз откроется в плеере приложения.");
       })
-      .catch((e: Error) => {
+      .catch((e: Error & { status?: number }) => {
         if (cancelled) return;
         setUrl(null);
-        setNote(`Не удалось скачать видео на сервер: ${e.message}`);
+        setTooBig(e.status === 413);
+        setNote(e.status === 413 ? `${e.message} — в приложение такие не скачиваются, играет через YouTube.` : `Не удалось скачать видео на сервер: ${e.message}`);
       });
     return () => {
       cancelled = true;
@@ -60,7 +63,15 @@ function YouTubeVideo({ itemId, videoId, start, ...own }: Own & { itemId: string
   return (
     <div className="space-y-1.5">
       <YouTubePlayer videoId={videoId} start={start} {...own} />
-      {note && <p className="px-1 text-xs text-muted">{note}</p>}
+      {note &&
+        (tooBig ? (
+          <p className="flex items-start gap-1.5 px-1 text-xs text-guide">
+            <TriangleAlert className="mt-px size-3.5 shrink-0" />
+            {note}
+          </p>
+        ) : (
+          <p className="px-1 text-xs text-muted">{note}</p>
+        ))}
     </div>
   );
 }

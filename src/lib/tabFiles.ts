@@ -281,7 +281,8 @@ const youtubeKey = (itemId: string, id: string) => `${itemId}:yt:${id}`;
 export async function youtubeVideoUrl(itemId: string, id: string): Promise<string | null> {
   const r = await apiFetch(`/api/video?id=${encodeURIComponent(id)}&save=${encodeURIComponent(itemId)}`);
   if (r.status === 202) return null;
-  if (!r.ok) throw new Error(await failure(r));
+  // 413: longer or bigger than the server takes; the message says which.
+  if (!r.ok) throw Object.assign(new Error(await failure(r)), { status: r.status });
   const { url } = (await r.json()) as { url: string };
   return `${API_URL}${url}`;
 }
