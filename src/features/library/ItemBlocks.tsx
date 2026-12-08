@@ -231,6 +231,13 @@ const MENU_ITEM =
 /** A video block's "⋯": open the video where it came from, copy its link, put another video in its place. */
 function VideoMenu({ item, video, onReplace }: { item: Item; video: VideoLink; onReplace: () => void }) {
   const link = videoLinkOf(item, video);
+  const [copied, setCopied] = useState(false);
+  const copy = () =>
+    void copyText(link).then((ok) => {
+      if (!ok) return toast.error("Не удалось скопировать", { description: link });
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>
@@ -239,22 +246,29 @@ function VideoMenu({ item, video, onReplace }: { item: Item; video: VideoLink; o
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={6} className="z-50 w-64 rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-xl">
-          <div className="truncate px-3 pb-1.5 pt-1 text-xs text-muted" title={link}>
-            {link.replace(/^https?:\/\/(www\.)?/, "")}
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={6}
+          className="z-50 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-xl"
+        >
+          {/* The link, cut to the menu's width, and copying it right there (the menu stays open). */}
+          <div className="flex min-w-0 items-center gap-1 pb-1 pl-3">
+            <span className="min-w-0 flex-1 truncate text-xs text-muted" title={link}>
+              {link.replace(/^https?:\/\/(www\.)?/, "")}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={copied ? "Скопировано" : "Скопировать ссылку"}
+              title={copied ? "Скопировано" : "Скопировать ссылку"}
+              onClick={copy}
+              className="size-8 shrink-0 text-muted"
+            >
+              {copied ? <Check className="size-4 text-accent" /> : <Copy className="size-4" />}
+            </Button>
           </div>
           <DropdownMenu.Item onSelect={() => window.open(link, "_blank", "noopener")} className={MENU_ITEM}>
             <ExternalLink /> Открыть в {videoSite(video)}
-          </DropdownMenu.Item>
-          <DropdownMenu.Item
-            onSelect={() =>
-              void copyText(link).then((ok) =>
-                ok ? toast.success("Ссылка скопирована") : toast.error("Не удалось скопировать", { description: link }),
-              )
-            }
-            className={MENU_ITEM}
-          >
-            <Copy /> Скопировать ссылку
           </DropdownMenu.Item>
           <DropdownMenu.Item onSelect={onReplace} className={MENU_ITEM}>
             <RefreshCw /> Заменить видео
