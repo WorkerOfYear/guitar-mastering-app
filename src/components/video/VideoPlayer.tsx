@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import type { PlayerControl } from "@/components/tab/TabPlayer";
 import type { VideoLink } from "@/shared/types";
 import { loadInstagramVideo, youtubeVideoUrl } from "@/lib/tabFiles";
 import { YouTubePlayer } from "./YouTubePlayer";
+import { OwnVideo } from "./OwnVideo";
 
 // The item's video, controlled from outside like the tab player, in the app's own <video>: Instagram as an mp4 the server
 // downloaded (kept on the device too), YouTube as an mp4 the server downloaded and streams. Until the server has the
@@ -25,53 +26,6 @@ export function VideoPlayer({ itemId, video, playing, onBlocked, control }: Prop
 }
 
 type Own = Omit<Props, "video" | "itemId">;
-
-/** A plain <video> with the controls the session uses. */
-function OwnVideo({ url, playing, onBlocked, control, start = 0, vertical }: Own & { url: string; start?: number; vertical?: boolean }) {
-  const el = useRef<HTMLVideoElement>(null);
-  const blocked = useRef(onBlocked);
-  blocked.current = onBlocked;
-
-  useEffect(() => {
-    if (control) control.current = { resume: () => void el.current?.play() };
-  }, [control]);
-
-  useEffect(() => {
-    const v = el.current;
-    if (!v) return;
-    if (!playing) {
-      v.pause();
-      return;
-    }
-    // Mobile browsers may refuse to start a video with sound without a tap: the session then offers one.
-    v.play().then(
-      () => blocked.current?.(false),
-      () => blocked.current?.(true),
-    );
-  }, [playing, url]);
-
-  const seekToStart = () => {
-    if (start > 0 && el.current && el.current.currentTime < 1) el.current.currentTime = start;
-  };
-
-  if (vertical)
-    return (
-      <div className="flex justify-center">
-        <video ref={el} src={url} playsInline controls loop preload="auto" className="max-h-[70vh] max-w-full rounded-3xl border border-line bg-black" />
-      </div>
-    );
-  return (
-    <video
-      ref={el}
-      src={url}
-      playsInline
-      controls
-      preload="metadata"
-      onLoadedMetadata={seekToStart}
-      className="aspect-video w-full rounded-3xl border border-line bg-black"
-    />
-  );
-}
 
 function YouTubeVideo({ itemId, videoId, start, ...own }: Own & { itemId: string; videoId: string; start?: number }) {
   // undefined: asking the server; null: not downloaded yet (or it failed) — YouTube's player meanwhile.
@@ -102,7 +56,7 @@ function YouTubeVideo({ itemId, videoId, start, ...own }: Own & { itemId: string
         <LoaderCircle className="size-6 animate-spin" />
       </div>
     );
-  if (url) return <OwnVideo url={url} start={start} {...own} />;
+  if (url) return <OwnVideo url={url} loopKey={`${itemId}:yt:${videoId}`} start={start} {...own} />;
   return (
     <div className="space-y-1.5">
       <YouTubePlayer videoId={videoId} start={start} {...own} />
@@ -147,5 +101,5 @@ function InstagramPlayer({ itemId, code, ...own }: Own & { itemId: string; code:
         Загружаю видео из Instagram…
       </div>
     );
-  return <OwnVideo url={url} vertical {...own} />;
+  return <OwnVideo url={url} loopKey={`${itemId}:ig:${code}`} vertical {...own} />;
 }
