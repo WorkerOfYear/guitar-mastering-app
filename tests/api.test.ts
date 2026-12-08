@@ -204,12 +204,15 @@ describe("YouTube videos: downloaded once by the server, played by a signed link
     const calls: string[] = [];
     vi.stubGlobal("fetch", async (url: string) => {
       calls.push(url);
+      if (url.includes("/progress?")) return new Response(JSON.stringify({ phase: "download", percent: 42 }));
       return new Response(video, { headers: { "Content-Type": "video/mp4", "X-Title": encodeURIComponent("Урок") } });
     });
-    expect((await media.video(req(path))).status).toBe(202);
+    const first = await media.video(req(path));
+    expect(first.status).toBe(202);
     const r = await settle();
     expect(r.status).toBe(200);
-    expect(calls).toEqual(["http://127.0.0.1:8787/video?id=dQw4w9WgXcQ"]); // one download, however often asked
+    // One download, however often asked (and how far it got, asked alongside).
+    expect(calls.filter((u) => !u.includes("/progress?"))).toEqual(["http://127.0.0.1:8787/video?id=dQw4w9WgXcQ"]);
     const { url } = (await r.json()) as { url: string };
     expect(url).toMatch(/^\/api\/stream\?key=song-1%3Ayt%3AdQw4w9WgXcQ&exp=\d+&sig=/);
 
@@ -232,7 +235,8 @@ describe("YouTube videos: downloaded once by the server, played by a signed link
   it("tells a failed download once, then tries again", async () => {
     vi.stubEnv("AUDIO_KEY", "audio-key");
     let calls = 0;
-    vi.stubGlobal("fetch", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.includes("/progress?")) return new Response("{}", { status: 404 });
       calls++;
       return new Response(JSON.stringify({ error: "Sign in to confirm you’re not a bot" }), { status: 502 });
     });
@@ -244,6 +248,45 @@ describe("YouTube videos: downloaded once by the server, played by a signed link
     await settle();
     expect(calls).toBe(2);
     expect((await media.video(req("/api/video?id=short&save=song-1"))).status).toBe(400);
+  });
+
+  it("says how far the download has got while it goes on", async () => {
+    vi.stubEnv("AUDIO_KEY", "audio-key");
+    let finish = () => {};
+    const done = new Promise<void>((resolve) => (finish = resolve));
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.includes("/progress?")) return new Response(JSON.stringify({ phase: "download", percent: 42 }));
+      await done;
+      return new Response(video, { headers: { "Content-Type": "video/mp4" } });
+    });
+    const p = "/api/video?id=progress123&save=song-2";
+    await media.video(req(p));
+    const r = await media.video(req(p));
+    expect(r.status).toBe(202);
+    expect(await r.json()).toEqual({ pending: true, progress: { phase: "download", percent: 42 } });
+    finish();
+  });
+
+  it("won't download a video over the limits again, and says why", async () => {
+    vi.stubEnv("AUDIO_KEY", "audio-key");
+    let calls = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.includes("/progress?")) return new Response("{}", { status: 404 });
+      calls++;
+      return new Response(JSON.stringify({ error: "Видео длиннее 30 минут (в этом 180 мин)" }), { status: 413 });
+    });
+    const p = "/api/video?id=toolong1234&save=song-3";
+    await media.video(req(p));
+    for (let i = 0; i < 2; i++) {
+      let r = await media.video(req(p));
+      for (let j = 0; r.status === 202 && j < 100; j++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        r = await media.video(req(p));
+      }
+      expect(r.status).toBe(413);
+      expect(((await r.json()) as { error: string }).error).toContain("30 минут");
+    }
+    expect(calls).toBe(1);
   });
 });
 

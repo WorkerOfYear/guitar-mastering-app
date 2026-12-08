@@ -31,6 +31,19 @@ INSTAGRAM_ID = re.compile(r"^[\w-]{5,64}$")
 # exported from the browser (instagram.com and/or youtube.com, Netscape format) can be mounted here.
 COOKIES = os.environ.get("COOKIES", "/data/cookies.txt")
 slots = threading.BoundedSemaphore(2)
+# YouTube videos being downloaded, by id: {"phase": wait | download | merge | send, "percent": 0-100}. GET /progress reads it.
+progress = {}
+progress_lock = threading.Lock()
+
+
+def set_progress(video, phase, percent=None):
+    with progress_lock:
+        if phase is None:
+            progress.pop(video, None)
+            return
+        last = progress.get(video, {}).get("percent", 0)
+        # Never back: the sound, after the picture, starts its own count.
+        progress[video] = {"phase": phase, "percent": max(last, percent) if percent is not None else last}
 
 TYPES = {"m4a": "audio/mp4", "webm": "audio/webm", "mp3": "audio/mpeg", "opus": "audio/ogg", "mp4": "video/mp4"}
 # Audio only. Instagram video: its progressive mp4 (H.264; its separate DASH streams are VP9). YouTube video: H.264 picture
@@ -66,26 +79,66 @@ def over_limit(url):
     return None
 
 
-def download(url, folder, fmt=AUDIO_FORMAT, lesson=False):
+# yt-dlp's progress lines (for lessons): "P <format> <bytes done> <bytes in all>", "M" when ffmpeg merges.
+PROGRESS_ARGS = [
+    "--progress", "--newline",
+    "--progress-template", "download:P %(info.format_id)s %(progress.downloaded_bytes|0)s %(progress.total_bytes,progress.total_bytes_estimate|0)s",
+    "--progress-template", "postprocess:M",
+]
+
+
+def run_lesson(args, video, timeout):
+    """Runs yt-dlp for a lesson, reading its progress into `progress` as it goes; returns what subprocess.run would."""
+    with tempfile.TemporaryFile("w+") as err:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=err, text=True)
+        timer = threading.Timer(timeout, proc.kill)
+        timer.start()
+        formats, out = [], []
+        try:
+            for line in proc.stdout:
+                part = line.split()
+                if part[:1] == ["P"] and len(part) == 4:
+                    fmt, done, total = part[1], float(part[2]), float(part[3])
+                    if fmt not in formats:
+                        formats.append(fmt)
+                    share = done / total if total > 0 else 0
+                    # The picture comes first and is most of it: 90 for it, 10 for the sound after it.
+                    percent = 90 * share if formats.index(fmt) == 0 else 90 + 10 * share
+                    set_progress(video, "download", min(99, round(percent)))
+                elif part[:1] == ["M"]:
+                    set_progress(video, "merge", 99)
+                elif line.strip():
+                    out.append(line)
+            proc.wait()
+        finally:
+            killed = not timer.is_alive()
+            timer.cancel()
+        if killed and proc.returncode != 0:
+            raise subprocess.TimeoutExpired(args, timeout)
+        err.seek(0)
+        return subprocess.CompletedProcess(args, proc.returncode, "".join(out), err.read())
+
+
+def download(url, folder, fmt=AUDIO_FORMAT, lesson=False, video=None):
     """lesson: a YouTube video, merged into one mp4 (index first, so it plays while loading), with longer limits."""
     cookies = ["--cookies", COOKIES] if os.path.isfile(COOKIES) else []
     minutes, size, timeout = (MAX_VIDEO_MINUTES, f"{MAX_VIDEO_MB}M", 1200) if lesson else (MAX_MINUTES, "60M", 240)
     merge = ["--merge-output-format", "mp4", "--postprocessor-args", "Merger+ffmpeg:-movflags +faststart"] if lesson else []
-    return subprocess.run(
-        [
-            YTDLP, "--no-playlist", "--quiet", "--no-warnings",
-            "--retries", "5", "--fragment-retries", "5", "--extractor-retries", "3",
-            "-f", fmt,
-            *merge,
-            "--match-filter", f"duration <=? {minutes * 60}",  # "?": Instagram often gives no duration
-            "--max-filesize", size,
-            "--print", "after_move:%(title)s",
-            "-o", os.path.join(folder, "media.%(ext)s"),
-            *cookies,
-            url,
-        ],
-        capture_output=True, text=True, timeout=timeout,
-    )
+    args = [
+        YTDLP, "--no-playlist", "--quiet", "--no-warnings",
+        "--retries", "5", "--fragment-retries", "5", "--extractor-retries", "3",
+        "-f", fmt,
+        *merge,
+        "--match-filter", f"duration <=? {minutes * 60}",  # "?": Instagram often gives no duration
+        "--max-filesize", size,
+        "--print", "after_move:%(title)s",
+        "-o", os.path.join(folder, "media.%(ext)s"),
+        *cookies,
+        url,
+    ]
+    if lesson and video:
+        return run_lesson([*args[:1], *PROGRESS_ARGS, *args[1:]], video, timeout)
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -118,12 +171,25 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/plain")
             self.end_headers()
             return self.wfile.write(b"ok")
-        if url.path not in ("/audio", "/video"):
+        if url.path not in ("/audio", "/video", "/progress"):
             return self.fail(404, "Нет такого адреса")
         want_video = url.path == "/video"
         if not KEY or self.headers.get("Authorization", "") != f"Bearer {KEY}":
             return self.fail(401, "Неверный ключ")
         query = urllib.parse.parse_qs(url.query)
+        if url.path == "/progress":
+            # How far the download of /video?id=<id> has got: {"phase", "percent"}; 404 when none is going on.
+            with progress_lock:
+                state = progress.get(query.get("id", [""])[0])
+            if not state:
+                return self.fail(404, "Это видео сейчас не скачивается")
+            body = json.dumps(state).encode()
+            self.send_response(200)
+            self.cors()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
         video = query.get("id", [""])[0]
         post = query.get("ig", [""])[0]
         lesson = want_video and bool(VIDEO_ID.match(video))
@@ -133,7 +199,11 @@ class Handler(BaseHTTPRequestHandler):
             video, source = post, f"https://www.instagram.com/reel/{post}/"
         else:
             return self.fail(400, "Нужен id видео YouTube или Instagram")
+        if lesson:
+            set_progress(video, "wait", 0)
         if not slots.acquire(timeout=60):
+            if lesson:
+                set_progress(video, None)
             return self.fail(503, "Сервер занят, попробуй через минуту")
         tmp = tempfile.mkdtemp()
         try:
@@ -146,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
                 shutil.rmtree(tmp, ignore_errors=True)
                 os.makedirs(tmp, exist_ok=True)
                 fmt = (YT_VIDEO_FORMAT if lesson else IG_VIDEO_FORMAT) if want_video else AUDIO_FORMAT
-                r = download(source, tmp, fmt, lesson)
+                r = download(source, tmp, fmt, lesson, video if lesson else None)
                 if r.returncode == 0 and os.listdir(tmp):
                     break
                 time.sleep(2)
@@ -160,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
             path = os.path.join(tmp, files[0])
             ext = files[0].rsplit(".", 1)[-1]
             size = os.path.getsize(path)
+            if lesson:
+                set_progress(video, "send", 100)
             self.send_response(200)
             self.cors()
             self.send_header("Content-Type", TYPES.get(ext, "application/octet-stream"))
@@ -173,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
             slots.release()
+            if lesson:
+                set_progress(video, None)
 
     def log_message(self, fmt, *args):
         print(f"{self.address_string()} {fmt % args}", flush=True)

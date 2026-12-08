@@ -278,13 +278,20 @@ export async function loadInstagramVideo(itemId: string, code: string): Promise<
 const youtubeKey = (itemId: string, id: string) => `${itemId}:yt:${id}`;
 
 /** A link to play the server's copy, or null while the server is still downloading it (the first ask starts that). */
-export async function youtubeVideoUrl(itemId: string, id: string): Promise<string | null> {
+/** How far the server has got downloading a YouTube video (null: just starting, it can't say yet). */
+export type VideoProgress = { phase: "wait" | "download" | "merge" | "send"; percent: number } | null;
+
+/**
+ * The YouTube video stored on the server: { url } to play it, or { progress } while the server downloads it (the first
+ * call starts that). Throws with `status` 413 when the video is over the server's length or size limit.
+ */
+export async function youtubeVideo(itemId: string, id: string): Promise<{ url: string } | { progress: VideoProgress }> {
   const r = await apiFetch(`/api/video?id=${encodeURIComponent(id)}&save=${encodeURIComponent(itemId)}`);
-  if (r.status === 202) return null;
+  if (r.status === 202) return { progress: ((await r.json()) as { progress?: VideoProgress }).progress ?? null };
   // 413: longer or bigger than the server takes; the message says which.
   if (!r.ok) throw Object.assign(new Error(await failure(r)), { status: r.status });
   const { url } = (await r.json()) as { url: string };
-  return `${API_URL}${url}`;
+  return { url: `${API_URL}${url}` };
 }
 
 /** Drops the item's downloaded copy of this video, when the video is replaced or removed. */

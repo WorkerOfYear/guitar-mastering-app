@@ -5,7 +5,7 @@
 //       item's file "<item id>:ig:<code>" (the app plays it itself: Instagram's embed shows the account, likes and all,
 //       and often won't play on iPhones)
 //   GET /api/video?id=<YouTube id>&save=<item id>                             → { url, updatedAt } of the YouTube video stored
-//       as "<item id>:yt:<id>" (mp4 up to 720p), or 202 { pending: true } while the server downloads it — the first call
+//       as "<item id>:yt:<id>" (mp4 up to 720p), or 202 { pending: true, progress: { phase, percent } | null } while the server downloads it — the first call
 //       starts that; a lesson can be hundreds of MB, too big to wait for in one request or to keep on a phone. The url is
 //       /api/stream?… (stream below): a link signed for that file, which a <video> plays and seeks in.
 //   GET /api/score?type=<pdf|midi|mp3|musicxml>&url=<musescore link>         → a score from server/score-download
@@ -87,10 +87,29 @@ const lessons = new Map<string, Promise<void>>();
 const lessonErrors = new Map<string, string>();
 // Videos over the length or size limit: told every time, never tried again (until the API restarts).
 const lessonLimits = new Map<string, string>();
+// Downloads the helper has finished and is sending over (it no longer counts them in /progress).
+const receiving = new Set<string>();
+
+type Progress = { phase: "wait" | "download" | "merge" | "send"; percent: number };
+
+/** How far a YouTube download has got, for the app's badge; null when the helper can't say (it is just starting). */
+async function lessonProgress(file: string, id: string, key: string): Promise<Progress | null> {
+  if (receiving.has(file)) return { phase: "send", percent: 100 };
+  try {
+    const r = await fetch(`${audioBase()}/progress?id=${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(3000),
+    });
+    return r.ok ? ((await r.json()) as Progress) : null;
+  } catch {
+    return null;
+  }
+}
 
 function startLesson(file: string, id: string, key: string) {
   const job = (async () => {
     const r = await ask(`${audioBase()}/video?id=${encodeURIComponent(id)}`, key, LESSON_TIMEOUT);
+    receiving.add(file);
     if (!r.body) throw new HttpError(UNAVAILABLE, "Сервер звука прислал пустой ответ");
     const title = decodeURIComponent(r.headers.get("x-title") ?? "") || id;
     await saveFileStream(file, r.body, r.headers.get("content-type") || "video/mp4", { name: `${title}.mp4` });
@@ -100,7 +119,10 @@ function startLesson(file: string, id: string, key: string) {
       else lessonErrors.set(file, e.message);
       console.error(`video ${id}:`, e.message);
     })
-    .finally(() => lessons.delete(file));
+    .finally(() => {
+      lessons.delete(file);
+      receiving.delete(file);
+    });
   lessons.set(file, job);
 }
 
@@ -125,7 +147,7 @@ export const video = handle(async (req) => {
       }
       startLesson(file, id, key);
     }
-    return json({ pending: true }, 202);
+    return json({ pending: true, progress: await lessonProgress(file, id, key) }, 202);
   }
   const ig = q.get("ig") ?? "";
   const file = `${save}:ig:${ig}`;

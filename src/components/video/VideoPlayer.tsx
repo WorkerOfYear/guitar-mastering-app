@@ -1,8 +1,8 @@
 import { useEffect, useState, type RefObject } from "react";
-import { ExternalLink, LoaderCircle, TriangleAlert } from "lucide-react";
+import { ExternalLink, LoaderCircle, Play, TriangleAlert } from "lucide-react";
 import type { PlayerControl } from "@/components/tab/TabPlayer";
 import type { VideoLink } from "@/shared/types";
-import { loadInstagramVideo, youtubeVideoUrl } from "@/lib/tabFiles";
+import { loadInstagramVideo, youtubeVideo, type VideoProgress } from "@/lib/tabFiles";
 import { YouTubePlayer } from "./YouTubePlayer";
 import { OwnVideo } from "./OwnVideo";
 
@@ -33,23 +33,43 @@ function YouTubeVideo({ itemId, videoId, start, ...own }: Own & { itemId: string
   const [note, setNote] = useState("");
   // The video is over the server's limits: it always plays through YouTube.
   const [tooBig, setTooBig] = useState(false);
+  // While the server downloads it: how far it has got (a badge on YouTube's player), asked every 2 seconds.
+  const [downloading, setDownloading] = useState(false);
+  const [progress, setProgress] = useState<VideoProgress>(null);
+  // Downloaded while YouTube's player was on: the badge offers the app's player instead of switching under the user.
+  const [ready, setReady] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    youtubeVideoUrl(itemId, videoId)
-      .then((u) => {
-        if (cancelled) return;
-        setUrl(u);
-        if (!u) setNote("Видео скачивается на сервер — в следующий раз откроется в плеере приложения.");
-      })
-      .catch((e: Error & { status?: number }) => {
-        if (cancelled) return;
-        setUrl(null);
-        setTooBig(e.status === 413);
-        setNote(e.status === 413 ? `${e.message} — в приложение такие не скачиваются, играет через YouTube.` : `Не удалось скачать видео на сервер: ${e.message}`);
-      });
+    let timer = 0;
+    let waited = false;
+    const ask = () =>
+      youtubeVideo(itemId, videoId)
+        .then((r) => {
+          if (cancelled) return;
+          if ("url" in r) {
+            setDownloading(false);
+            if (waited) setReady(r.url);
+            else setUrl(r.url);
+            return;
+          }
+          waited = true;
+          setUrl(null);
+          setDownloading(true);
+          setProgress(r.progress);
+          timer = window.setTimeout(ask, 2000);
+        })
+        .catch((e: Error & { status?: number }) => {
+          if (cancelled) return;
+          setUrl(null);
+          setDownloading(false);
+          setTooBig(e.status === 413);
+          setNote(e.status === 413 ? `${e.message} — в приложение такие не скачиваются, играет через YouTube.` : `Не удалось скачать видео на сервер: ${e.message}`);
+        });
+    void ask();
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [itemId, videoId]);
 
@@ -62,7 +82,10 @@ function YouTubeVideo({ itemId, videoId, start, ...own }: Own & { itemId: string
   if (url) return <OwnVideo url={url} loopKey={`${itemId}:yt:${videoId}`} start={start} {...own} />;
   return (
     <div className="space-y-1.5">
-      <YouTubePlayer videoId={videoId} start={start} {...own} />
+      <div className="relative">
+        <YouTubePlayer videoId={videoId} start={start} {...own} />
+        {(downloading || ready) && <DownloadBadge progress={progress} onOpen={ready ? () => setUrl(ready) : undefined} />}
+      </div>
       {note &&
         (tooBig ? (
           <p className="flex items-start gap-1.5 px-1 text-xs text-guide">
@@ -113,4 +136,44 @@ function InstagramPlayer({ itemId, code, ...own }: Own & { itemId: string; code:
       </div>
     );
   return <OwnVideo url={url} loopKey={`${itemId}:ig:${code}`} vertical {...own} />;
+}
+
+const PHASE: Record<"wait" | "merge" | "send", string> = { wait: "Готовлю…", merge: "Склеиваю…", send: "Почти готово" };
+
+/**
+ * In the corner of YouTube's player while the server downloads the video: a ring with the percentage (or what it is
+ * doing); once it is there, a button that opens it in the app's own player.
+ */
+function DownloadBadge({ progress, onOpen }: { progress: VideoProgress; onOpen?: () => void }) {
+  if (onOpen)
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        title="Видео скачано: открыть в плеере приложения (луп, замедление)"
+        className="absolute right-2 top-2 flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 text-xs font-semibold text-white shadow-lg"
+      >
+        <Play className="size-3.5" fill="currentColor" /> В плеер
+      </button>
+    );
+  const percent = progress?.phase === "download" ? progress.percent : null;
+  const r = 6;
+  const length = 2 * Math.PI * r;
+  return (
+    <div
+      role="status"
+      title="Видео скачивается в приложение — потом в нём будут луп и замедление"
+      className="pointer-events-none absolute right-2 top-2 flex h-7 items-center gap-1.5 rounded-full bg-black/70 pl-1.5 pr-2.5 text-xs font-semibold tabular-nums text-white"
+    >
+      {percent === null ? (
+        <LoaderCircle className="size-4 animate-spin" />
+      ) : (
+        <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-hidden>
+          <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeOpacity={0.3} strokeWidth={2.5} />
+          <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeWidth={2.5} strokeDasharray={`${(length * percent) / 100} ${length}`} />
+        </svg>
+      )}
+      {percent === null ? PHASE[(progress?.phase as "wait" | "merge" | "send") ?? "wait"] : `${percent}%`}
+    </div>
+  );
 }
