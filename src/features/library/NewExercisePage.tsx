@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/ui/Placeholder";
 import { DEFAULT_BOARD, TheoryPicker } from "@/components/fretboard/TheoryPicker";
 import { BlockPicker, BlockShell } from "./blocks";
 import { MetronomeBlock } from "./ItemBlocks";
-import { ScoreFields, VideoField, formBlockTitle, useFormBlocks } from "./newItemParts";
+import { FORM_REPEAT, ScoreFields, VideoField, formBlockTitle, useFormBlocks } from "./newItemParts";
 import { defaultExerciseTitle, nthOf, videosPatch } from "@/lib/library";
 import { saveTabFile } from "@/lib/tabFiles";
 import { fileTitle, youtubeTitle } from "@/lib/titles";
@@ -126,7 +126,7 @@ export function NewExercisePage() {
         </BlockShell>
       ))}
       {!blocks.length && <p className="px-1 text-sm text-muted">Собери упражнение из блоков — добавь то, что нужно:</p>}
-      <BlockPicker have={blocks} onAdd={form.add} />
+      <BlockPicker have={blocks} onAdd={form.add} repeat={FORM_REPEAT} />
       <Button size="lg" disabled={videoError || busy} onClick={() => void create()} className="w-full">
         {busy ? <LoaderCircle className="animate-spin" /> : <Plus />} Создать
       </Button>

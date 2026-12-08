@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addBlockPatch, blocksOf, isMastered, masteredPatch, materialsOf, nthOf, removeBlockAtPatch, removeBlockPatch, sameVideo, tabOf, videosOf, videosPatch } from "./library";
+import { addBlockPatch, blocksOf, isMastered, masteredPatch, materialsOf, nthOf, removeBlockAtPatch, removeBlockPatch, sameVideo, scoresOf, withScorePatch, tabOf, videosOf, videosPatch } from "./library";
 import type { Item } from "@/shared/types";
 
 const item = (p: Partial<Item>): Item => ({ id: "a", type: "technique", title: "A", status: "active", links: [], createdAt: 0, ...p });
@@ -114,5 +114,46 @@ describe("several videos", () => {
     // An empty video block (still waiting for its link) goes alone.
     const waiting = item({ video: a, blocks: ["video", "video"] });
     expect(removeBlockAtPatch(waiting, 1)).toEqual({ blocks: ["video"] });
+  });
+});
+
+describe("several notes", () => {
+  const tabA = { name: "a.gp", size: 1 };
+  const tabB = { name: "b.gp", size: 2 };
+  const two = () => item({ id: "song-x", tabFile: tabA, sections: [{ id: "s1", title: "Intro", status: "active" }], blocks: ["score"], moreScores: [{ id: "n1", tabFile: tabB }] });
+
+  it("sees each set as an item of its own, without the sections", () => {
+    const [first, second] = scoresOf(two());
+    expect(first.tabFile).toEqual(tabA);
+    expect(second).toMatchObject({ id: "song-x:n1", tabFile: tabB, sections: [] });
+    expect(second.audioFile).toBeUndefined();
+  });
+
+  it("an edit through a set's id changes only that set's notes", () => {
+    const after = withScorePatch(two(), "n1", { audioFile: { name: "r.mp3", size: 3 }, sections: [], type: "song" });
+    expect(after.moreScores).toEqual([{ id: "n1", tabFile: tabB, audioFile: { name: "r.mp3", size: 3 } }]);
+    expect(after.sections).toHaveLength(1);
+  });
+
+  it("gives each set its own block; «Ещё ноты» adds an empty set", () => {
+    expect(blocksOf(two())).toEqual(["score", "score"]);
+    const p = addBlockPatch(two(), "score", () => "n2");
+    expect(p.blocks).toEqual(["score", "score", "score"]);
+    expect(p.moreScores).toEqual([{ id: "n1", tabFile: tabB }, { id: "n2" }]);
+    expect(addBlockPatch(item({}), "score")).toEqual({ blocks: ["score"] });
+  });
+
+  it("removing further notes drops them; removing the first moves the next up", () => {
+    expect(removeBlockAtPatch(two(), 1)).toEqual({ blocks: ["score"], moreScores: undefined });
+    const p = removeBlockAtPatch(two(), 0);
+    expect(p).toMatchObject({ blocks: ["score"], tabFile: tabB, moreScores: undefined });
+    expect("audioFile" in p && p.audioFile).toBeFalsy();
+  });
+
+  it("plays when any set has notes", () => {
+    const it2 = item({ type: "song", blocks: ["score", "score"], moreScores: [{ id: "n1", tabFile: tabB, audioFile: { name: "r", size: 1 } }] });
+    expect(materialsOf(it2)).toContain("score");
+    // An exercise lists each kind once, however many blocks of it there are.
+    expect(materialsOf({ ...it2, type: "technique", video: { youtubeId: "aaaaaaaaaaa" }, moreVideos: [{ youtubeId: "bbbbbbbbbbb" }], blocks: ["video", "video", "score", "score"] })).toEqual(["video", "score"]);
   });
 });

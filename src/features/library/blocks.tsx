@@ -27,16 +27,27 @@ export const EXERCISE_BLOCKS: BlockId[] = ["video", "score", "board", "metronome
 export const PIECE_BLOCKS: BlockId[] = ["video", "score", "notes", "recorder"];
 
 /** A repeatable block's chip once one is there: it adds another block of the kind. */
-const MORE_TITLE: Partial<Record<BlockId, string>> = { video: "Ещё видео" };
+const MORE_TITLE: Partial<Record<BlockId, string>> = { video: "Ещё видео", score: "Ещё ноты" };
 
 /**
  * Chips for the blocks not added yet, in a fixed order: the first four, then "Ещё…", which unfolds
  * the rest right here in the row. Adding one pulls the next one up, so there are always four.
  * A repeatable block already there keeps its chip ("Ещё видео"): `onAdd` then adds another block of it.
  */
-export function BlockPicker({ have, onAdd, from = EXERCISE_BLOCKS }: { have: BlockId[]; onAdd: (id: BlockId) => void; from?: BlockId[] }) {
+export function BlockPicker({
+  have,
+  onAdd,
+  from = EXERCISE_BLOCKS,
+  repeat = REPEATABLE,
+}: {
+  have: BlockId[];
+  onAdd: (id: BlockId) => void;
+  from?: BlockId[];
+  /** The kinds whose chip stays once added */
+  repeat?: BlockId[];
+}) {
   const [all, setAll] = useState(false);
-  const missing = from.filter((b) => !have.includes(b) || REPEATABLE.includes(b));
+  const missing = from.filter((b) => !have.includes(b) || repeat.includes(b));
   if (!missing.length) return null;
   const shown = all ? missing : missing.slice(0, SHOWN);
   return (

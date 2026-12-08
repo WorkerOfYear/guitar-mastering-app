@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { STARTER_LIBRARY } from "@/data/library";
+import { splitScoreId, withScorePatch } from "@/lib/library";
 import { entryKey } from "@/lib/progress";
 import { withPlans } from "./plans";
 import type { BlockKind, Item, ItemStatus, PlanEntry, PlanTemplate, SavedPlan, Section, SessionLog, TempoEntry } from "@/shared/types";
@@ -85,7 +86,12 @@ export const useData = create<DataState & DataActions>()(
         set((s) => ({ items: [...s.items, { ...item, id, createdAt: Date.now(), updatedAt: Date.now() }] }));
         return id;
       },
-      updateItem: (id, patch) => set((s) => ({ items: mapItem(s.items, id, (i) => ({ ...i, ...patch })) })),
+      updateItem: (id, patch) =>
+        set((s) => {
+          // `<item id>:<set id>`: further notes of the item (see scoresOf).
+          const [itemId, setId] = splitScoreId(id);
+          return { items: mapItem(s.items, itemId, (i) => (setId ? withScorePatch(i, setId, patch) : { ...i, ...patch })) };
+        }),
       removeItem: (id) => set((s) => ({ items: s.items.filter((i) => i.id !== id), deleted: { ...s.deleted, [id]: Date.now() } })),
       setStatus: (id, status) => set((s) => ({ items: mapItem(s.items, id, (i) => ({ ...i, status })) })),
       updateSection: (itemId, sectionId, patch) =>

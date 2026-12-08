@@ -1,4 +1,4 @@
-import type { BlockId, Item, VideoLink } from "@/shared/types";
+import type { BlockId, Item, ScoreSet, VideoLink } from "@/shared/types";
 
 /** All of an item's videos, in order. */
 export const videosOf = (item: Pick<Item, "video" | "moreVideos">): VideoLink[] => (item.video ? [item.video, ...(item.moreVideos ?? [])] : (item.moreVideos ?? []));
@@ -11,6 +11,34 @@ export const videosPatch = (videos: VideoLink[]): Pick<Item, "video" | "moreVide
 
 /** The same video (YouTube start offsets aside). */
 export const sameVideo = (a: VideoLink, b: VideoLink) => a.youtubeId === b.youtubeId && a.instagramId === b.instagramId;
+
+/** The fields of one set of notes: the tabs or notes file and the recording bound to it. */
+export const SCORE_KEYS = ["tab", "tabFile", "audioFile", "audioSync", "audioUnrepeat", "audioSkip", "audioWarnings"] as const;
+
+/** Ids of the notes after the first: `<item id>:<set id>` (item ids have no colon). */
+export const scoreViewId = (itemId: string, setId: string) => `${itemId}:${setId}`;
+export const splitScoreId = (id: string): [string, string | undefined] => {
+  const at = id.indexOf(":");
+  return at < 0 ? [id, undefined] : [id.slice(0, at), id.slice(at + 1)];
+};
+
+/**
+ * An item's notes, each seen as an item: the first is the item itself, each further set a copy with that set's
+ * fields, the id `<item id>:<set id>` (where its files are kept) and no sections (those belong to the first notes).
+ * Edits through useData().updateItem with that id land in the set.
+ */
+export function scoresOf(item: Item): Item[] {
+  const rest = { ...item };
+  for (const k of SCORE_KEYS) delete rest[k];
+  return [item, ...(item.moreScores ?? []).map((s) => ({ ...rest, ...s, id: scoreViewId(item.id, s.id), sections: [], moreScores: undefined }))];
+}
+
+/** The item with an edit made through a notes set's id: only the notes' own fields go into that set. */
+export function withScorePatch(item: Item, setId: string, patch: Partial<Item>): Item {
+  const own: Partial<ScoreSet> = {};
+  for (const k of SCORE_KEYS) if (k in patch) (own as Record<string, unknown>)[k] = patch[k];
+  return { ...item, moreScores: (item.moreScores ?? []).map((s) => (s.id === setId ? { ...s, ...own } : s)) };
+}
 
 export type LibraryTab = "exercises" | "pieces";
 
@@ -29,15 +57,17 @@ export function masteredPatch(item: Item, on: boolean): Partial<Item> {
   return { status, ...(item.sections?.length ? { sections: item.sections.map((s) => ({ ...s, status })) } : {}) };
 }
 
-const hasScore = (item: Item) => !!(item.tab || item.tabFile || item.audioFile);
+export const hasScore = (item: Pick<Item, "tab" | "tabFile" | "audioFile">) => !!(item.tab || item.tabFile || item.audioFile);
 const hasTempo = (item: Item) => item.startBpm != null || item.targetBpm != null;
 
 /**
- * Blocks that come one per thing they hold: a "Видео" block per video. The k-th such block in the list shows
- * the k-th video; a block past the last video is a new one waiting for its link.
+ * Blocks that come one per thing they hold: a "Видео" block per video, a "Табы и ноты" block per set of notes.
+ * The k-th such block in the list shows the k-th video (notes); a video block past the last video is a new one
+ * waiting for its link.
  */
-export const REPEATABLE: BlockId[] = ["video"];
-const heldBy = (item: Item, id: BlockId) => (id === "video" ? videosOf(item).length : 0);
+export const REPEATABLE: BlockId[] = ["video", "score"];
+const heldBy = (item: Item, id: BlockId) =>
+  id === "video" ? videosOf(item).length : id === "score" && item.moreScores?.length ? 1 + item.moreScores.length : 0;
 
 /** Which one of its kind the block at `index` is (0 for the first "Видео", 1 for the second…). */
 export const nthOf = (blocks: BlockId[], index: number) => blocks.slice(0, index).filter((b) => b === blocks[index]).length;
@@ -65,12 +95,15 @@ export function blocksOf(item: Item): BlockId[] {
     const merged = item.blocks.map((b) => (b === "audio" ? "score" : b));
     return oneEach(
       item,
-      merged.filter((b, i) => REPEATABLE.includes(b) || merged.indexOf(b) === i),
+      // An old "Запись" block next to "Табы и ноты" is the same block, not more notes.
+      merged.filter((b, i) =>
+        item.blocks![i] === "audio" ? !item.blocks!.includes("score") && merged.indexOf(b) === i : REPEATABLE.includes(b) || merged.indexOf(b) === i,
+      ),
     );
   }
   const list: BlockId[] = [];
   for (let i = 0; i < videosOf(item).length; i++) list.push("video");
-  if (hasScore(item)) list.push("score");
+  for (const v of scoresOf(item)) if (hasScore(v)) list.push("score");
   if (item.theory) list.push("board");
   if (hasTempo(item)) list.push("metronome");
   if (item.notes || item.description) list.push("notes");
@@ -80,12 +113,23 @@ export function blocksOf(item: Item): BlockId[] {
 export const hasBlock = (item: Item, id: BlockId) => blocksOf(item).includes(id);
 
 /**
- * Takes away the block at `index` of blocksOf(). A video's block takes its video with it (the caller deletes the
- * downloaded file); any other block's content stays in the item, so adding the block back brings it back.
+ * Takes away the block at `index` of blocksOf(). A video's block takes its video with it, a block of further notes
+ * its notes (the caller deletes their files); the first notes, with others after them, make way for the next ones
+ * (the caller moves that set's files to the item's own). Any other block's content stays in the item, so adding
+ * the block back brings it back.
  */
 export function removeBlockAtPatch(item: Item, index: number): Partial<Item> {
   const list = blocksOf(item);
   const blocks = list.filter((_, i) => i !== index);
+  if (list[index] === "score") {
+    const k = nthOf(list, index);
+    const more = item.moreScores ?? [];
+    if (!more.length) return { blocks };
+    if (k > 0) return { blocks, moreScores: more.length > 1 ? more.filter((_, j) => j !== k - 1) : undefined };
+    const { id: _, ...next } = more[0];
+    const cleared = Object.fromEntries(SCORE_KEYS.map((key) => [key, undefined])) as Partial<Item>;
+    return { blocks, ...cleared, ...next, moreScores: more.length > 1 ? more.slice(1) : undefined };
+  }
   if (list[index] !== "video") return { blocks };
   const k = nthOf(list, index);
   const videos = videosOf(item);
@@ -93,9 +137,13 @@ export function removeBlockAtPatch(item: Item, index: number): Partial<Item> {
 }
 
 /** Adds a block at the end, with sensible starting values; a repeatable one adds one more of its kind. */
-export function addBlockPatch(item: Item, id: BlockId): Partial<Item> {
-  const blocks = [...blocksOf(item).filter((b) => b !== id || REPEATABLE.includes(id)), id];
+export function addBlockPatch(item: Item, id: BlockId, newId = () => `s${Date.now().toString(36)}`): Partial<Item> {
+  const had = blocksOf(item);
+  const blocks = [...had.filter((b) => b !== id || REPEATABLE.includes(id)), id];
   switch (id) {
+    case "score":
+      // More notes: an empty set of their own, filled in their block.
+      return had.includes("score") ? { blocks, moreScores: [...(item.moreScores ?? []), { id: newId() }] } : { blocks };
     case "metronome":
       return { blocks, startBpm: item.startBpm ?? 60, targetBpm: item.targetBpm ?? 120 };
     case "notes":
@@ -124,14 +172,15 @@ export const MATERIAL_LABEL: Record<Material, string> = { video: "Видео", s
  */
 export function materialsOf(item: Item): Material[] {
   if (isExercise(item))
-    return blocksOf(item).filter(
-      (b): b is Material => (b === "video" && videosOf(item).length > 0) || (b === "score" && hasScore(item)) || (b === "board" && !!item.theory),
+    return [...new Set(blocksOf(item))].filter(
+      (b): b is Material => (b === "video" && videosOf(item).length > 0) || (b === "score" && scoresOf(item).some(hasScore)) || (b === "board" && !!item.theory),
     );
   const b = blocksOf(item);
-  const tab = b.includes("score") && !!(item.tab || item.tabFile);
-  const recording = b.includes("score") && !!item.audioFile;
+  const scores = b.includes("score") ? scoresOf(item) : [];
+  const tab = scores.some((v) => v.tab || v.tabFile);
+  const recording = scores.some((v) => v.audioFile);
   const list: Material[] = [];
-  if (tab && item.audioFile) list.push("score");
+  if (scores.some((v) => (v.tab || v.tabFile) && v.audioFile)) list.push("score");
   if (b.includes("video") && videosOf(item).length) list.push("video");
   if ((tab || recording) && !list.includes("score")) list.push("score");
   if (b.includes("board") && item.theory) list.push("board");

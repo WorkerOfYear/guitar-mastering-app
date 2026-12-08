@@ -229,6 +229,8 @@ function FileAction({ label, accept, onFile }: { label: string; accept: string; 
  */
 export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "score" }) {
   const scoreOnly = part !== "all";
+  // Further notes of the item (scoresOf): the sections stay with the first ones.
+  const extra = item.id.includes(":");
   const { updateItem } = useData();
   const [file, setFile] = useState<ArrayBuffer | null>(null);
   const fileRef = useRef<ArrayBuffer | null>(null);
@@ -407,7 +409,7 @@ export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "
   const noSections = !item.sections?.length;
   const autoSections = useRef("");
   useEffect(() => {
-    if (!score?.sections.length || !noSections || autoSections.current === item.tabFile?.name) return;
+    if (extra || !score?.sections.length || !noSections || autoSections.current === item.tabFile?.name) return;
     autoSections.current = item.tabFile?.name ?? "";
     sectionsFromFile();
   }, [score, noSections]);
@@ -796,7 +798,7 @@ export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "
         </DropdownMenu.Root>
       </div>
     );
-    const strip = <SectionStrip item={item} />;
+    const strip = !extra && <SectionStrip item={item} />;
 
     // Controls sit on the tabs (top right); under them the sections, the file and the sound.
     return (
@@ -832,7 +834,7 @@ export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "
               {scoreOnly ? "Загрузи ноты (Guitar Pro, MusicXML) или запись — под них и будешь играть." : "Добавь видео, табы, запись или гриф — под них и будешь играть."}
             </div>
             {materials}
-            <SectionStrip item={item} />
+            {!extra && <SectionStrip item={item} />}
           </>
         ) : (
           <>
@@ -857,7 +859,7 @@ export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "
             )}
             {!hasTab && audioData && <AudioPreview data={audioData} />}
             {/* The song's sections live with its notes: a strip right under the player. */}
-            <SectionStrip item={item} />
+            {!extra && <SectionStrip item={item} />}
             {hasTab && <TabViewSwitch />}
             <div className="flex items-center gap-2">
               {hasTab ? (
@@ -936,7 +938,7 @@ export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "
               </div>
             )}
 
-            {score && score.sections.length > 0 && !noSections && (
+            {!extra && score && score.sections.length > 0 && !noSections && (
               <Button variant="ghost" size="sm" onClick={sectionsFromFile} className="w-full">
                 <ListTree className="size-4" /> Заново взять разделы из табов
               </Button>

@@ -17,7 +17,7 @@ import { ImprovPanel } from "@/features/improv/ImprovPanel";
 import { formatClock, useNow, useWakeLock } from "@/lib/hooks";
 import { localDate } from "@/lib/date";
 import { findSection, startingBpm, unitTitle } from "@/lib/progress";
-import { MATERIAL_LABEL, hasBlock, materialsOf, shownText, videosOf, withMetronome, type Material } from "@/lib/library";
+import { MATERIAL_LABEL, hasBlock, hasScore, materialsOf, scoresOf, shownText, videosOf, withMetronome, type Material } from "@/lib/library";
 import { RecordButton } from "@/features/library/Takes";
 import { ON_TAB, VIEW_META, VIEW_NEXT } from "@/features/library/MediaCard";
 import { loadAudioFile, loadTabFile } from "@/lib/tabFiles";
@@ -350,10 +350,7 @@ function Stage({ entry, item, material, control, onBlocked }: StageProps) {
         <Description item={item} />
       </div>
     );
-  if (material === "score") {
-    if (item.tabFile || item.tab) return <NotesStage item={item} entry={entry} control={control} onBlocked={onBlocked} />;
-    if (item.audioFile) return <AudioStage key={item.id} item={item} entry={entry} />;
-  }
+  if (material === "score" && scoresOf(item).some(hasScore)) return <ScoreStage item={item} entry={entry} control={control} onBlocked={onBlocked} />;
   return (
     <div className="space-y-3">
       {material === "board" && item.theory && <ItemBoard link={item.theory} />}
@@ -380,6 +377,33 @@ function VideoStage({ item, control, onBlocked }: { item: Item; control: RefObje
         </ScrollRow>
       )}
       <VideoPlayer key={`${v.youtubeId ?? v.instagramId}-${at}`} itemId={item.id} video={v} playing={false} onBlocked={onBlocked} control={control} />
+    </div>
+  );
+}
+
+/** The item's notes (or a recording alone); with several sets, buttons above them switch between them. */
+function ScoreStage({ item, entry, control, onBlocked }: { item: Item; entry: PlanEntry; control: StageProps["control"]; onBlocked: (b: boolean) => void }) {
+  const sets = scoresOf(item).filter(hasScore);
+  const [i, setI] = useState(0);
+  const at = Math.min(i, sets.length - 1);
+  const s = sets[at];
+  const stage =
+    s.tabFile || s.tab ? (
+      <NotesStage key={s.id} item={s} entry={entry} control={control} onBlocked={onBlocked} />
+    ) : (
+      <AudioStage key={s.id} item={s} entry={entry} />
+    );
+  if (sets.length < 2) return stage;
+  return (
+    <div className="space-y-2">
+      <ScrollRow>
+        {sets.map((_, j) => (
+          <Chip key={j} active={j === at} onClick={() => setI(j)}>
+            Ноты {j + 1}
+          </Chip>
+        ))}
+      </ScrollRow>
+      {stage}
     </div>
   );
 }

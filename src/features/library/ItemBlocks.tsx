@@ -5,11 +5,11 @@ import { Button, Input, NumberField, SectionTitle, Textarea } from "@/components
 import { ItemBoard } from "@/components/fretboard/ItemBoard";
 import { DEFAULT_BOARD, TheoryPicker } from "@/components/fretboard/TheoryPicker";
 import { VideoPlayer } from "@/components/video/VideoPlayer";
-import { addBlockPatch, blocksOf, isExercise, nthOf, removeBlockAtPatch, sameVideo, videosOf, videosPatch } from "@/lib/library";
+import { addBlockPatch, blocksOf, isExercise, nthOf, removeBlockAtPatch, sameVideo, scoresOf, videosOf, videosPatch } from "@/lib/library";
 import { choiceOf, theoryView } from "@/music/theoryView";
 import { withScheme } from "@/lib/youtubeLink";
 import { parseVideo, videoSite } from "@/lib/videoLink";
-import { deleteVideoFile } from "@/lib/tabFiles";
+import { deleteAudioFile, deleteTabFile, deleteVideoFile, loadAudioFile, loadTabFile, saveAudioFile, saveTabFile } from "@/lib/tabFiles";
 import { useData } from "@/store/data";
 import type { BlockId, Item, VideoLink } from "@/shared/types";
 import { BlockPicker, BlockShell, EXERCISE_BLOCKS, PIECE_BLOCKS } from "./blocks";
@@ -33,8 +33,15 @@ export function ItemBlocks({ item }: { item: Item }) {
   const toggle = (key: string) => setOpen((o) => (o.includes(key) ? o.filter((x) => x !== key) : [...o, key]));
   const videos = videosOf(item);
   const count = (id: BlockId) => blocks.filter((b) => b === id).length;
-  const remove = (i: number) => {
+  const scores = scoresOf(item);
+  const remove = async (i: number) => {
     if (blocks[i] === "video" && videos[nthOf(blocks, i)]) void deleteVideoFile(item.id, videos[nthOf(blocks, i)]);
+    // Notes with others after them: their files go; the first notes take the next ones' files in their place.
+    if (blocks[i] === "score" && scores.length > 1) {
+      const k = nthOf(blocks, i);
+      if (k === 0) await moveScoreFiles(scores[1], item.id);
+      else void Promise.all([deleteTabFile(scores[k].id), deleteAudioFile(scores[k].id)]);
+    }
     // The blocks after it move up by one: so do their open marks.
     const id = blocks[i];
     const k = nthOf(blocks, i);
@@ -58,11 +65,11 @@ export function ItemBlocks({ item }: { item: Item }) {
             <BlockShell
               key={keyAt(i)}
               id={id}
-              title={id === "video" && count("video") > 1 ? `Видео ${k + 1}` : undefined}
+              title={count(id) > 1 ? `${id === "video" ? "Видео" : "Табы и ноты"} ${k + 1}` : undefined}
               open={open.includes(keyAt(i))}
               onToggle={() => toggle(keyAt(i))}
               summary={blockSummary(id, item, k)}
-              onRemove={() => remove(i)}
+              onRemove={() => void remove(i)}
             >
               <BlockBody id={id} item={item} update={update} n={k} />
             </BlockShell>
@@ -100,8 +107,10 @@ function blockSummary(id: BlockId, item: Item, n: number): string {
     }
     case "audio":
       return item.audioFile?.name ?? "файл не загружен";
-    case "score":
-      return item.tabFile?.name ?? (item.tab ? "табы упражнения" : (item.audioFile?.name ?? "файл не загружен"));
+    case "score": {
+      const s = scoresOf(item)[n] ?? item;
+      return s.tabFile?.name ?? (s.tab ? "табы упражнения" : (s.audioFile?.name ?? "файл не загружен"));
+    }
     case "board":
       return item.theory ? theoryView(choiceOf(item.theory)).title : "гамма не выбрана";
     case "metronome":
@@ -119,7 +128,7 @@ function BlockBody({ id, item, update, n }: { id: BlockId; item: Item; update: (
       return <VideoBlock item={item} update={update} n={n} />;
     case "score":
       // The recording is bound to the tabs here (for pieces and exercises alike).
-      return <MediaCard item={item} part="score" />;
+      return <MediaCard item={scoresOf(item)[n] ?? item} part="score" />;
     case "board":
       return <BoardBlock item={item} update={update} />;
     case "metronome":
@@ -274,4 +283,11 @@ export function MetronomeBlock({ item, update }: { item: Tempo; update: (patch: 
       <NumberField label="Цель, bpm" min={0} value={item.targetBpm ?? 0} onChange={(v) => update({ targetBpm: v || null })} />
     </div>
   );
+}
+
+/** Puts a set of notes' files in place of the item's own (the first notes, removed, make way for the next). */
+async function moveScoreFiles(from: Item, to: string) {
+  const [tab, audio] = await Promise.all([from.tabFile ? loadTabFile(from.id) : null, from.audioFile ? loadAudioFile(from.id) : null]);
+  await Promise.all([tab ? saveTabFile(to, tab) : deleteTabFile(to), audio ? saveAudioFile(to, audio) : deleteAudioFile(to)]);
+  await Promise.all([deleteTabFile(from.id), deleteAudioFile(from.id)]);
 }

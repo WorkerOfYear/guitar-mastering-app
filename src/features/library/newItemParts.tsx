@@ -101,6 +101,9 @@ export function useFormBlocks() {
   };
 }
 
+/** Blocks a new item's form takes more than one of: videos (more notes are added on the card). */
+export const FORM_REPEAT: BlockId[] = ["video"];
+
 /** A form block's title: "Видео 2" when there are several videos. */
 export const formBlockTitle = (blocks: BlockId[], i: number) =>
   blocks[i] === "video" && blocks.filter((b) => b === "video").length > 1 ? `Видео ${nthOf(blocks, i) + 1}` : undefined;

@@ -81,6 +81,8 @@ export interface Item {
   audioSkip?: number[];
   /** What the check found when the recording was bound to the tab: another tuning, another song, only a part… */
   audioWarnings?: string[];
+  /** Notes after the first (the fields above), each a "Табы и ноты" block of its own; read them with scoresOf() */
+  moreScores?: ScoreSet[];
   /** An exercise's blocks; when missing they follow from the fields that are filled in */
   blocks?: BlockId[];
   /** How long this item takes in a session; otherwise the block time is split evenly */
@@ -180,3 +182,8 @@ export const SUBDIVISION_META: Record<Subdivision, string> = {
   4: "шестнадцатые",
   6: "секстоли",
 };
+
+/** One more set of notes on an item: its fields mean what the item's own do; its files are kept under `<item id>:<id>`. */
+export interface ScoreSet extends Pick<Item, "tab" | "tabFile" | "audioFile" | "audioSync" | "audioUnrepeat" | "audioSkip" | "audioWarnings"> {
+  id: string;
+}

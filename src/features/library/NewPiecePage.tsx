@@ -5,7 +5,7 @@ import { LoaderCircle, Plus } from "lucide-react";
 import { Button, Input, Textarea } from "@/components/ui";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { BlockPicker, BlockShell, PIECE_BLOCKS } from "./blocks";
-import { ScoreFields, VideoField, formBlockTitle, useFormBlocks } from "./newItemParts";
+import { FORM_REPEAT, ScoreFields, VideoField, formBlockTitle, useFormBlocks } from "./newItemParts";
 import { nthOf, videosPatch } from "@/lib/library";
 import { saveTabFile } from "@/lib/tabFiles";
 import { fileTitle, songQuery, youtubeTitle } from "@/lib/titles";
@@ -100,7 +100,7 @@ export function NewPiecePage() {
         </BlockShell>
       ))}
       {!blocks.length && <p className="px-1 text-sm text-muted">Собери произведение из блоков — добавь то, что нужно:</p>}
-      <BlockPicker from={PIECE_BLOCKS} have={blocks} onAdd={form.add} />
+      <BlockPicker from={PIECE_BLOCKS} have={blocks} onAdd={form.add} repeat={FORM_REPEAT} />
       <Button size="lg" disabled={videoError || busy} onClick={() => void create()} className="w-full">
         {busy ? <LoaderCircle className="animate-spin" /> : <Plus />} Создать
       </Button>
