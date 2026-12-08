@@ -5,8 +5,8 @@ import { LoaderCircle, Plus } from "lucide-react";
 import { Button, Input, Textarea } from "@/components/ui";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { BlockPicker, BlockShell, PIECE_BLOCKS } from "./blocks";
-import { ScoreFields, VideoFields, useVideoLinks } from "./newItemParts";
-import { videosPatch } from "@/lib/library";
+import { ScoreFields, VideoField, formBlockTitle, useFormBlocks } from "./newItemParts";
+import { nthOf, videosPatch } from "@/lib/library";
 import { saveTabFile } from "@/lib/tabFiles";
 import { fileTitle, songQuery, youtubeTitle } from "@/lib/titles";
 import { useData } from "@/store/data";
@@ -17,15 +17,15 @@ export function NewPiecePage() {
   const { items, addItem, updateItem } = useData();
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
-  const [blocks, setBlocks] = useState<BlockId[]>([]);
   const [videoTitle, setVideoTitle] = useState<string | null>(null);
   const [tabFile, setTabFile] = useState<File | null>(null);
   // Tab and sheet-music links picked in the web search; they go into the item's links.
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const has = (b: BlockId) => blocks.includes(b);
-  const videoLinks = useVideoLinks(has("video"));
+  const form = useFormBlocks();
+  const { blocks, has } = form;
+  const videoLinks = form;
   const video = videoLinks.first?.video ?? null;
   const videoError = videoLinks.error;
 
@@ -56,7 +56,7 @@ export function NewPiecePage() {
         type: "song",
         // No queue/active choice any more: what gets played is set in the plan builder.
         status: "active",
-        blocks,
+        blocks: form.finalBlocks(),
         sections: [],
         links: videoLinks.links,
         ...(videoLinks.videos.length ? videosPatch(videoLinks.videos) : {}),
@@ -73,10 +73,10 @@ export function NewPiecePage() {
     }
   };
 
-  const body = (id: BlockId) => {
+  const body = (id: BlockId, i: number) => {
     switch (id) {
       case "video":
-        return <VideoFields links={videoLinks} />;
+        return <VideoField {...form.field(nthOf(blocks, i))} autoFocus />;
       case "score":
         return (
           <ScoreFields file={tabFile} onFile={setTabFile} query={query} auto={!!(video && videoTitle)} initialMode="search" />
@@ -94,13 +94,13 @@ export function NewPiecePage() {
     <div className="space-y-4">
       <PageHeader title="Новое произведение" />
       <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={suggestion} aria-label="Название" />
-      {blocks.map((id) => (
-        <BlockShell key={id} id={id} onRemove={() => setBlocks((b) => b.filter((x) => x !== id))}>
-          {body(id)}
+      {blocks.map((id, i) => (
+        <BlockShell key={`${id}:${nthOf(blocks, i)}`} id={id} title={formBlockTitle(blocks, i)} onRemove={() => form.removeAt(i)}>
+          {body(id, i)}
         </BlockShell>
       ))}
       {!blocks.length && <p className="px-1 text-sm text-muted">Собери произведение из блоков — добавь то, что нужно:</p>}
-      <BlockPicker from={PIECE_BLOCKS} have={blocks} onAdd={(id) => (has(id) ? id === "video" && videoLinks.addField() : setBlocks((b) => [...b, id]))} />
+      <BlockPicker from={PIECE_BLOCKS} have={blocks} onAdd={form.add} />
       <Button size="lg" disabled={videoError || busy} onClick={() => void create()} className="w-full">
         {busy ? <LoaderCircle className="animate-spin" /> : <Plus />} Создать
       </Button>

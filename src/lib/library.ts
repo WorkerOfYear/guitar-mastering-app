@@ -33,17 +33,43 @@ const hasScore = (item: Item) => !!(item.tab || item.tabFile || item.audioFile);
 const hasTempo = (item: Item) => item.startBpm != null || item.targetBpm != null;
 
 /**
+ * Blocks that come one per thing they hold: a "Видео" block per video. The k-th such block in the list shows
+ * the k-th video; a block past the last video is a new one waiting for its link.
+ */
+export const REPEATABLE: BlockId[] = ["video"];
+const heldBy = (item: Item, id: BlockId) => (id === "video" ? videosOf(item).length : 0);
+
+/** Which one of its kind the block at `index` is (0 for the first "Видео", 1 for the second…). */
+export const nthOf = (blocks: BlockId[], index: number) => blocks.slice(0, index).filter((b) => b === blocks[index]).length;
+
+/** A block per video: a list from an older app names one block for them all, so the missing ones follow the last. */
+function oneEach(item: Item, list: BlockId[]): BlockId[] {
+  let out = list;
+  for (const id of REPEATABLE) {
+    const have = out.filter((b) => b === id).length;
+    const need = heldBy(item, id);
+    // No block at all: the user took it away (an older app kept the data), so it stays hidden.
+    if (!have || have >= need) continue;
+    const last = out.lastIndexOf(id) + 1;
+    out = [...out.slice(0, last), ...Array<BlockId>(need - have).fill(id), ...out.slice(last)];
+  }
+  return out;
+}
+
+/**
  * An item's blocks: its own list, or (made before blocks existed) whatever its fields hold.
  * The recording belongs to "Табы и ноты": a "Запись" block saved earlier turns into that block.
  */
 export function blocksOf(item: Item): BlockId[] {
   if (item.blocks) {
-    if (!item.blocks.includes("audio")) return item.blocks;
     const merged = item.blocks.map((b) => (b === "audio" ? "score" : b));
-    return merged.filter((b, i) => merged.indexOf(b) === i);
+    return oneEach(
+      item,
+      merged.filter((b, i) => REPEATABLE.includes(b) || merged.indexOf(b) === i),
+    );
   }
   const list: BlockId[] = [];
-  if (videosOf(item).length) list.push("video");
+  for (let i = 0; i < videosOf(item).length; i++) list.push("video");
   if (hasScore(item)) list.push("score");
   if (item.theory) list.push("board");
   if (hasTempo(item)) list.push("metronome");
@@ -53,9 +79,22 @@ export function blocksOf(item: Item): BlockId[] {
 
 export const hasBlock = (item: Item, id: BlockId) => blocksOf(item).includes(id);
 
-/** Adds a block at the end, with sensible starting values. */
+/**
+ * Takes away the block at `index` of blocksOf(). A video's block takes its video with it (the caller deletes the
+ * downloaded file); any other block's content stays in the item, so adding the block back brings it back.
+ */
+export function removeBlockAtPatch(item: Item, index: number): Partial<Item> {
+  const list = blocksOf(item);
+  const blocks = list.filter((_, i) => i !== index);
+  if (list[index] !== "video") return { blocks };
+  const k = nthOf(list, index);
+  const videos = videosOf(item);
+  return k < videos.length ? { blocks, ...videosPatch(videos.filter((_, j) => j !== k)) } : { blocks };
+}
+
+/** Adds a block at the end, with sensible starting values; a repeatable one adds one more of its kind. */
 export function addBlockPatch(item: Item, id: BlockId): Partial<Item> {
-  const blocks = [...blocksOf(item).filter((b) => b !== id), id];
+  const blocks = [...blocksOf(item).filter((b) => b !== id || REPEATABLE.includes(id)), id];
   switch (id) {
     case "metronome":
       return { blocks, startBpm: item.startBpm ?? 60, targetBpm: item.targetBpm ?? 120 };
@@ -68,7 +107,7 @@ export function addBlockPatch(item: Item, id: BlockId): Partial<Item> {
 
 /**
  * Removes a block (no questions asked). What it held stays in the item and on the device, unused while the
- * block is gone, so adding the block back brings it all back.
+ * block is gone, so adding the block back brings it all back. (Every block of the kind; one video: removeBlockAtPatch.)
  */
 export function removeBlockPatch(item: Item, id: BlockId): Partial<Item> {
   return { blocks: blocksOf(item).filter((b) => b !== id) };

@@ -3,6 +3,7 @@ import { ChevronDown, FileMusic, Headphones, Grid3x3, Metronome, Mic, NotebookPe
 import { Button } from "@/components/ui";
 import { haptic } from "@/app/telegram";
 import { cn } from "@/lib/utils";
+import { REPEATABLE } from "@/lib/library";
 import type { BlockId } from "@/shared/types";
 
 // An exercise is put together from blocks, like a construction kit. A new kind of block is one entry here,
@@ -25,14 +26,13 @@ const SHOWN = 4;
 export const EXERCISE_BLOCKS: BlockId[] = ["video", "score", "board", "metronome", "notes", "recorder"];
 export const PIECE_BLOCKS: BlockId[] = ["video", "score", "notes", "recorder"];
 
-/** Blocks that hold several things (videos): their chip stays after they're added and adds one more. */
-export const REPEATABLE: BlockId[] = ["video"];
+/** A repeatable block's chip once one is there: it adds another block of the kind. */
 const MORE_TITLE: Partial<Record<BlockId, string>> = { video: "Ещё видео" };
 
 /**
  * Chips for the blocks not added yet, in a fixed order: the first four, then "Ещё…", which unfolds
  * the rest right here in the row. Adding one pulls the next one up, so there are always four.
- * A repeatable block already there keeps its chip ("Ещё видео"): `onAdd` then adds one more to it.
+ * A repeatable block already there keeps its chip ("Ещё видео"): `onAdd` then adds another block of it.
  */
 export function BlockPicker({ have, onAdd, from = EXERCISE_BLOCKS }: { have: BlockId[]; onAdd: (id: BlockId) => void; from?: BlockId[] }) {
   const [all, setAll] = useState(false);
@@ -97,9 +97,12 @@ export function BlockShell({
   open = true,
   onToggle,
   summary,
+  title: name,
   children,
 }: {
   id: BlockId;
+  /** Instead of the kind's name ("Видео 2" when there are several) */
+  title?: string;
   onRemove: () => void;
   open?: boolean;
   onToggle?: () => void;
@@ -107,7 +110,7 @@ export function BlockShell({
   children: ReactNode;
 }) {
   const Icon = BLOCK_META[id].icon;
-  const title = BLOCK_META[id].title;
+  const title = name ?? BLOCK_META[id].title;
   const head = (
     <>
       <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent/12 text-accent">

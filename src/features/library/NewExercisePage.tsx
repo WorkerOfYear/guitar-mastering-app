@@ -7,8 +7,8 @@ import { PageHeader } from "@/components/ui/Placeholder";
 import { DEFAULT_BOARD, TheoryPicker } from "@/components/fretboard/TheoryPicker";
 import { BlockPicker, BlockShell } from "./blocks";
 import { MetronomeBlock } from "./ItemBlocks";
-import { ScoreFields, VideoFields, useVideoLinks } from "./newItemParts";
-import { defaultExerciseTitle, videosPatch } from "@/lib/library";
+import { ScoreFields, VideoField, formBlockTitle, useFormBlocks } from "./newItemParts";
+import { defaultExerciseTitle, nthOf, videosPatch } from "@/lib/library";
 import { saveTabFile } from "@/lib/tabFiles";
 import { fileTitle, youtubeTitle } from "@/lib/titles";
 import { choiceOf, theoryView } from "@/music/theoryView";
@@ -20,7 +20,6 @@ export function NewExercisePage() {
   const { items, addItem, updateItem } = useData();
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
-  const [blocks, setBlocks] = useState<BlockId[]>([]);
   const [videoTitle, setVideoTitle] = useState<string | null>(null);
   const [tabFile, setTabFile] = useState<File | null>(null);
   const [board, setBoard] = useState<TheoryLink>(DEFAULT_BOARD);
@@ -31,8 +30,9 @@ export function NewExercisePage() {
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const has = (b: BlockId) => blocks.includes(b);
-  const videoLinks = useVideoLinks(has("video"));
+  const form = useFormBlocks();
+  const { blocks, has } = form;
+  const videoLinks = form;
   const video = videoLinks.first?.video ?? null;
   const videoError = videoLinks.error;
 
@@ -68,7 +68,7 @@ export function NewExercisePage() {
         // Exercises no longer have kinds (technique, lick, theory); new ones are all "technique".
         type: "technique",
         status: "active",
-        blocks,
+        blocks: form.finalBlocks(),
         links: videoLinks.links,
         ...fields,
       });
@@ -83,12 +83,12 @@ export function NewExercisePage() {
     }
   };
 
-  const body = (id: BlockId) => {
+  const body = (id: BlockId, i: number) => {
     switch (id) {
       case "video":
         return (
           <div>
-            <VideoFields links={videoLinks} />
+            <VideoField {...form.field(nthOf(blocks, i))} autoFocus />
           </div>
         );
       case "score":
@@ -120,13 +120,13 @@ export function NewExercisePage() {
     <div className="space-y-4">
       <PageHeader title="Новое упражнение" />
       <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={suggestion} aria-label="Название" />
-      {blocks.map((id) => (
-        <BlockShell key={id} id={id} onRemove={() => setBlocks((b) => b.filter((x) => x !== id))}>
-          {body(id)}
+      {blocks.map((id, i) => (
+        <BlockShell key={`${id}:${nthOf(blocks, i)}`} id={id} title={formBlockTitle(blocks, i)} onRemove={() => form.removeAt(i)}>
+          {body(id, i)}
         </BlockShell>
       ))}
       {!blocks.length && <p className="px-1 text-sm text-muted">Собери упражнение из блоков — добавь то, что нужно:</p>}
-      <BlockPicker have={blocks} onAdd={(id) => (has(id) ? id === "video" && videoLinks.addField() : setBlocks((b) => [...b, id]))} />
+      <BlockPicker have={blocks} onAdd={form.add} />
       <Button size="lg" disabled={videoError || busy} onClick={() => void create()} className="w-full">
         {busy ? <LoaderCircle className="animate-spin" /> : <Plus />} Создать
       </Button>

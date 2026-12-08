@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addBlockPatch, blocksOf, isMastered, masteredPatch, materialsOf, removeBlockPatch, sameVideo, tabOf, videosOf, videosPatch } from "./library";
+import { addBlockPatch, blocksOf, isMastered, masteredPatch, materialsOf, nthOf, removeBlockAtPatch, removeBlockPatch, sameVideo, tabOf, videosOf, videosPatch } from "./library";
 import type { Item } from "@/shared/types";
 
 const item = (p: Partial<Item>): Item => ({ id: "a", type: "technique", title: "A", status: "active", links: [], createdAt: 0, ...p });
@@ -96,5 +96,23 @@ describe("several videos", () => {
   it("the same video with another start is still the same video", () => {
     expect(sameVideo({ youtubeId: "ccccccccccc" }, c)).toBe(true);
     expect(sameVideo(a, b)).toBe(false);
+  });
+
+  it("gives each video its own block", () => {
+    expect(blocksOf(item({ ...videosPatch([a, b]), blocks: ["video", "notes"] }))).toEqual(["video", "video", "notes"]);
+    expect(blocksOf(item({ ...videosPatch([a, b, c]) })).filter((x) => x === "video")).toHaveLength(3);
+    expect(nthOf(["video", "notes", "video"], 2)).toBe(1);
+  });
+
+  it("adds another video block, and removing one drops its video", () => {
+    const two = item({ ...videosPatch([a, b]), blocks: ["video", "video", "notes"] });
+    expect(addBlockPatch(two, "video").blocks).toEqual(["video", "video", "notes", "video"]);
+    expect(addBlockPatch(two, "notes").blocks).toEqual(["video", "video", "notes"]);
+    const p = removeBlockAtPatch(two, 0);
+    expect(p.blocks).toEqual(["video", "notes"]);
+    expect(videosOf(item({ ...p }))).toEqual([b]);
+    // An empty video block (still waiting for its link) goes alone.
+    const waiting = item({ video: a, blocks: ["video", "video"] });
+    expect(removeBlockAtPatch(waiting, 1)).toEqual({ blocks: ["video"] });
   });
 });

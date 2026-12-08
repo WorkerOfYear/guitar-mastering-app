@@ -6,10 +6,10 @@ import { haptic } from "@/app/telegram";
 import { cn } from "@/lib/utils";
 import { TAB_ACCEPT, TAB_MAX } from "./MediaCard";
 import { TabSearch } from "./TabSearch";
-import { sameVideo } from "@/lib/library";
+import { nthOf, sameVideo } from "@/lib/library";
 import { parseVideo } from "@/lib/videoLink";
 import { withScheme } from "@/lib/youtubeLink";
-import type { VideoLink } from "@/shared/types";
+import type { BlockId, VideoLink } from "@/shared/types";
 
 // Pieces of the "new exercise" and "new piece" forms.
 
@@ -54,48 +54,56 @@ export function VideoField({
   );
 }
 
-/** The video links typed into a new item's form, one field per video; `on` while the form has the video block. */
-export function useVideoLinks(on: boolean) {
-  const [urls, setUrls] = useState<string[]>([""]);
+/**
+ * The blocks of a new item's form: one "Видео" block per link (as on the card), the others once each.
+ * `urls[k]` is what the k-th video block holds.
+ */
+export function useFormBlocks() {
+  const [blocks, setBlocks] = useState<BlockId[]>([]);
+  const [urls, setUrls] = useState<string[]>([]);
   const parsed = urls.map((u) => (u.trim() ? parseVideo(u) : null));
   const found: { video: VideoLink; link: string }[] = [];
-  if (on)
-    parsed.forEach((v, i) => {
-      if (v && !found.some((f) => sameVideo(f.video, v))) found.push({ video: v, link: withScheme(urls[i]) });
-    });
+  parsed.forEach((v, i) => {
+    if (v && !found.some((f) => sameVideo(f.video, v))) found.push({ video: v, link: withScheme(urls[i]) });
+  });
   return {
+    blocks,
+    has: (b: BlockId) => blocks.includes(b),
+    add: (id: BlockId) => {
+      setBlocks((b) => [...b, id]);
+      if (id === "video") setUrls((u) => [...u, ""]);
+    },
+    removeAt: (i: number) => {
+      if (blocks[i] === "video") {
+        const k = nthOf(blocks, i);
+        setUrls((u) => u.filter((_, j) => j !== k));
+      }
+      setBlocks((b) => b.filter((_, j) => j !== i));
+    },
     urls,
-    setUrls,
+    /** Props for the k-th video block's field */
+    field: (k: number) => ({
+      value: urls[k] ?? "",
+      onChange: (v: string) => setUrls((u) => u.map((x, j) => (j === k ? v : x))),
+      error: !!urls[k]?.trim() && !parsed[k],
+    }),
     /** Some field holds something that isn't a video link */
-    error: on && urls.some((u, i) => !!u.trim() && !parsed[i]),
+    error: urls.some((u, i) => !!u.trim() && !parsed[i]),
     /** The videos, without repeats, in the order typed */
     videos: found.map((f) => f.video),
     links: found.map((f) => f.link),
     first: found[0] as { video: VideoLink; link: string } | undefined,
-    /** One more empty field ("Ещё видео") */
-    addField: () => setUrls((u) => [...u, ""]),
-    parsed,
+    /** The blocks to store: a "Видео" block per video (one stays, waiting for its link, when none was typed) */
+    finalBlocks: () => {
+      let keep = Math.max(found.length, 1);
+      return blocks.filter((b) => b !== "video" || keep-- > 0);
+    },
   };
 }
 
-/** The fields of useVideoLinks: a field per video, removable while there are several. */
-export function VideoFields({ links }: { links: ReturnType<typeof useVideoLinks> }) {
-  const { urls, setUrls, parsed } = links;
-  return (
-    <div className="space-y-2">
-      {urls.map((u, i) => (
-        <VideoField
-          key={i}
-          value={u}
-          autoFocus={i > 0}
-          onChange={(v) => setUrls((list) => list.map((x, j) => (j === i ? v : x)))}
-          error={!!u.trim() && !parsed[i]}
-          onRemove={urls.length > 1 ? () => setUrls((list) => list.filter((_, j) => j !== i)) : undefined}
-        />
-      ))}
-    </div>
-  );
-}
+/** A form block's title: "Видео 2" when there are several videos. */
+export const formBlockTitle = (blocks: BlockId[], i: number) =>
+  blocks[i] === "video" && blocks.filter((b) => b === "video").length > 1 ? `Видео ${nthOf(blocks, i) + 1}` : undefined;
 
 /** Own file, or a search that opens tabs and scores on their sites. Both stay mounted: switching back keeps the results and the chosen file. */
 export function ScoreFields({
