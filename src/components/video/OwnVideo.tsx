@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 // The app's own video player (a downloaded YouTube or Instagram video): our controls over a <video>, so the timeline can
 // carry a loop — two lines; Space (or play) starts at the first, at the second the video jumps back to the first.
 // The lines are kept on this device, per video. Without a loop Space plays / pauses while the player has focus.
+// Speed: down to 0.5× to learn a hard part, the pitch kept; also per video, on this device.
 
 interface Range {
   a: number;
@@ -19,7 +20,20 @@ const FIRST = 10;
 /** Controls hide after this long without a touch while playing, ms */
 const HIDE = 2500;
 
+/** Speeds to slow a hard part down to (the pitch stays) */
+const SPEEDS = [0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1, 1.25];
+
 const storeKey = (key: string) => `video-loop:${key}`;
+const rateKey = (key: string) => `video-rate:${key}`;
+
+function loadRate(key: string): number {
+  try {
+    const r = Number(localStorage.getItem(rateKey(key)));
+    return SPEEDS.includes(r) ? r : 1;
+  } catch {
+    return 1;
+  }
+}
 
 function loadRange(key: string): Range | null {
   try {
@@ -78,7 +92,30 @@ export function OwnVideo({ url, loopKey, playing, onBlocked, control, start = 0,
   const [full, setFull] = useState(false);
   const [shown, setShown] = useState(true);
   const [dragging, setDragging] = useState<"a" | "b" | "seek" | null>(null);
+  const [rate, setRate] = useState(() => loadRate(loopKey));
+  const [speeds, setSpeeds] = useState(false);
   const hideTimer = useRef(0);
+
+  // ---------- speed: kept per video on this device; a new src resets it, so it's set again on load
+
+  useEffect(() => {
+    const v = el.current;
+    if (!v) return;
+    const apply = () => {
+      v.defaultPlaybackRate = rate;
+      v.playbackRate = rate;
+      v.preservesPitch = true;
+    };
+    apply();
+    v.addEventListener("loadedmetadata", apply);
+    try {
+      if (rate === 1) localStorage.removeItem(rateKey(loopKey));
+      else localStorage.setItem(rateKey(loopKey), String(rate));
+    } catch {
+      /* private mode: the speed just isn't kept */
+    }
+    return () => v.removeEventListener("loadedmetadata", apply);
+  }, [rate, loopKey]);
 
   // ---------- outside control (the session)
 
@@ -248,7 +285,7 @@ export function OwnVideo({ url, loopKey, playing, onBlocked, control, start = 0,
     hideTimer.current = window.setTimeout(() => setShown(false), HIDE);
   };
   useEffect(() => () => clearTimeout(hideTimer.current), []);
-  const visible = shown || paused || dragging !== null;
+  const visible = shown || paused || dragging !== null || speeds;
 
   /** A tap on the picture: with a mouse play / pause; on a touch screen first show the controls. */
   const tapVideo = (e: Pointer) => {
@@ -369,6 +406,28 @@ export function OwnVideo({ url, loopKey, playing, onBlocked, control, start = 0,
           visible ? "opacity-100 [&>*]:pointer-events-auto" : "opacity-0",
         )}
       >
+        {speeds && (
+          <div className="mb-1 flex flex-wrap justify-center gap-1" role="group" aria-label="Скорость">
+            {SPEEDS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={s === rate}
+                onClick={() => {
+                  setRate(s);
+                  setSpeeds(false);
+                  poke();
+                }}
+                className={cn(
+                  "h-8 min-w-11 rounded-lg px-1.5 text-xs font-semibold tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-white/70",
+                  s === rate ? "bg-accent text-on-accent" : "bg-white/15 hover:bg-white/25",
+                )}
+              >
+                {s}×
+              </button>
+            ))}
+          </div>
+        )}
         <div
           ref={track}
           onPointerDown={trackDown}
@@ -409,10 +468,14 @@ export function OwnVideo({ url, loopKey, playing, onBlocked, control, start = 0,
               </Ctl>
             </>
           )}
+          <Ctl label={`Скорость: ${rate}×`} active={rate !== 1 || speeds} wide onClick={() => setSpeeds((s) => !s)}>
+            <span className="text-xs font-semibold tabular-nums">{rate}×</span>
+          </Ctl>
           <Ctl label={on ? "Выключить луп" : "Луп: повторять кусок"} active={on} onClick={toggleLoop} disabled={!duration}>
             <Repeat />
           </Ctl>
-          <Ctl label={muted ? "Включить звук" : "Выключить звук"} onClick={() => el.current && (el.current.muted = !el.current.muted)}>
+          {/* On a phone the volume is its own buttons; without this one the row fits one line with a loop on. */}
+          <Ctl label={muted ? "Включить звук" : "Выключить звук"} className="max-sm:hidden" onClick={() => el.current && (el.current.muted = !el.current.muted)}>
             {muted ? <VolumeX /> : <Volume2 />}
           </Ctl>
           <Ctl label={full ? "Выйти из полноэкранного" : "На весь экран"} onClick={fullscreen}>
@@ -424,7 +487,24 @@ export function OwnVideo({ url, loopKey, playing, onBlocked, control, start = 0,
   );
 }
 
-function Ctl({ label, onClick, active, disabled, children }: { label: string; onClick: () => void; active?: boolean; disabled?: boolean; children: ReactNode }) {
+function Ctl({
+  label,
+  onClick,
+  active,
+  disabled,
+  wide,
+  className,
+  children,
+}: {
+  className?: string;
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+  disabled?: boolean;
+  /** Text, not an icon: as wide as it needs */
+  wide?: boolean;
+  children: ReactNode;
+}) {
   return (
     <button
       type="button"
@@ -435,7 +515,9 @@ function Ctl({ label, onClick, active, disabled, children }: { label: string; on
       onClick={onClick}
       className={cn(
         "flex size-9 shrink-0 items-center justify-center rounded-xl outline-none transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-40 [&_svg]:size-5",
+        wide && "h-9 w-auto min-w-9 px-1.5",
         active && "bg-white/15 text-accent",
+        className,
       )}
     >
       {children}
