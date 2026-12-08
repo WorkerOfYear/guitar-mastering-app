@@ -109,9 +109,12 @@ export function BlockShell({
   onToggle,
   summary,
   title: name,
+  actions,
   children,
 }: {
   id: BlockId;
+  /** More buttons in the header, before the bin (a block's own menu) */
+  actions?: ReactNode;
   /** Instead of the kind's name ("Видео 2" when there are several) */
   title?: string;
   onRemove: () => void;
@@ -151,6 +154,7 @@ export function BlockShell({
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-3">{head}</div>
         )}
+        {actions}
         <Button variant="ghost" size="icon-sm" aria-label={`Убрать блок «${title}»`} onClick={onRemove} className="size-9 text-muted hover:text-guide">
           <Trash2 className="size-4" />
         </Button>

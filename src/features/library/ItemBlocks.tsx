@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
-import { Check, Pencil, RefreshCw, Video, X } from "lucide-react";
+import { Check, Copy, ExternalLink, MoreHorizontal, Pencil, RefreshCw, Video, X } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
+import { toast } from "sonner";
 import { Button, Input, NumberField, SectionTitle, Textarea } from "@/components/ui";
 import { ItemBoard } from "@/components/fretboard/ItemBoard";
 import { DEFAULT_BOARD, TheoryPicker } from "@/components/fretboard/TheoryPicker";
@@ -8,7 +10,7 @@ import { VideoPlayer } from "@/components/video/VideoPlayer";
 import { addBlockPatch, blocksOf, isExercise, nthOf, removeBlockAtPatch, sameVideo, scoresOf, videosOf, videosPatch } from "@/lib/library";
 import { choiceOf, theoryView } from "@/music/theoryView";
 import { withScheme } from "@/lib/youtubeLink";
-import { parseVideo, videoSite } from "@/lib/videoLink";
+import { parseVideo, videoShortUrl, videoSite } from "@/lib/videoLink";
 import { deleteAudioFile, deleteTabFile, deleteVideoFile, loadAudioFile, loadTabFile, saveAudioFile, saveTabFile } from "@/lib/tabFiles";
 import { useData } from "@/store/data";
 import type { BlockId, Item, VideoLink } from "@/shared/types";
@@ -34,7 +36,10 @@ export function ItemBlocks({ item }: { item: Item }) {
   const videos = videosOf(item);
   const count = (id: BlockId) => blocks.filter((b) => b === id).length;
   const scores = scoresOf(item);
+  // The video block whose link is being replaced (by its number among the videos).
+  const [replacing, setReplacing] = useState<number | null>(null);
   const remove = async (i: number) => {
+    setReplacing(null);
     if (blocks[i] === "video" && videos[nthOf(blocks, i)]) void deleteVideoFile(item.id, videos[nthOf(blocks, i)]);
     // Notes with others after them: their files go; the first notes take the next ones' files in their place.
     if (blocks[i] === "score" && scores.length > 1) {
@@ -70,8 +75,25 @@ export function ItemBlocks({ item }: { item: Item }) {
               onToggle={() => toggle(keyAt(i))}
               summary={blockSummary(id, item, k)}
               onRemove={() => void remove(i)}
+              actions={
+                id === "video" &&
+                videos[k] && (
+                  <VideoMenu
+                    item={item}
+                    video={videos[k]}
+                    onReplace={() => {
+                      setReplacing(k);
+                      setOpen((o) => (o.includes(keyAt(i)) ? o : [...o, keyAt(i)]));
+                    }}
+                  />
+                )
+              }
             >
-              <BlockBody id={id} item={item} update={update} n={k} />
+              {id === "video" ? (
+                <VideoBlock item={item} update={update} n={k} replacing={replacing === k} onReplacing={(on) => setReplacing(on ? k : null)} />
+              ) : (
+                <BlockBody id={id} item={item} update={update} n={k} />
+              )}
             </BlockShell>
           );
         })}
@@ -157,10 +179,23 @@ function BlockBody({ id, item, update, n }: { id: BlockId; item: Item; update: (
  * One video block: the item's `n`-th video with "Заменить", or, past the last video, the field for a new link
  * (saved as the next video). Each video has a block of its own; the bin on the block takes the video away.
  */
-export function VideoBlock({ item, update, n = 0 }: { item: Item; update: (patch: Partial<Item>) => void; n?: number }) {
+export function VideoBlock({
+  item,
+  update,
+  n = 0,
+  replacing = false,
+  onReplacing = () => {},
+}: {
+  item: Item;
+  update: (patch: Partial<Item>) => void;
+  n?: number;
+  /** The field for another link is shown instead of the video (asked for from the block's menu) */
+  replacing?: boolean;
+  onReplacing?: (on: boolean) => void;
+}) {
   const videos = videosOf(item);
   const v = videos[n];
-  const [replacing, setReplacing] = useState(false);
+  const setReplacing = onReplacing;
 
   /** Stores the list; a new link also goes into the item's links. */
   const store = (list: VideoLink[], link: string) =>
@@ -180,13 +215,53 @@ export function VideoBlock({ item, update, n = 0 }: { item: Item; update: (patch
 
   if (!v || replacing)
     return <VideoLinkField autoFocus={replacing} taken={taken} onSave={save} onCancel={replacing ? () => setReplacing(false) : undefined} />;
+  return <VideoPlayer itemId={item.id} video={v} playing={false} />;
+}
+
+/** The link a video was added from (kept in the item's links), else a short one to it. */
+export const videoLinkOf = (item: Item, v: VideoLink) =>
+  item.links.find((l) => {
+    const x = parseVideo(l);
+    return !!x && sameVideo(x, v);
+  }) ?? `https://${videoShortUrl(v)}`;
+
+const MENU_ITEM =
+  "flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm outline-none data-[highlighted]:bg-surface-2 [&_svg]:size-4 [&_svg]:text-muted";
+
+/** A video block's "⋯": open the video where it came from, copy its link, put another video in its place. */
+function VideoMenu({ item, video, onReplace }: { item: Item; video: VideoLink; onReplace: () => void }) {
+  const link = videoLinkOf(item, video);
   return (
-    <div className="space-y-2">
-      <VideoPlayer itemId={item.id} video={v} playing={false} />
-      <Button variant="ghost" size="sm" onClick={() => setReplacing(true)} className="w-full">
-        <RefreshCw className="size-4" /> Заменить видео
-      </Button>
-    </div>
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label="Ещё о видео" title="Ссылка и замена" className="size-9 text-muted">
+          <MoreHorizontal className="size-4" />
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={6} className="z-50 w-64 rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-xl">
+          <div className="truncate px-3 pb-1.5 pt-1 text-xs text-muted" title={link}>
+            {link.replace(/^https?:\/\/(www\.)?/, "")}
+          </div>
+          <DropdownMenu.Item onSelect={() => window.open(link, "_blank", "noopener")} className={MENU_ITEM}>
+            <ExternalLink /> Открыть в {videoSite(video)}
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            onSelect={() =>
+              void copyText(link).then((ok) =>
+                ok ? toast.success("Ссылка скопирована") : toast.error("Не удалось скопировать", { description: link }),
+              )
+            }
+            className={MENU_ITEM}
+          >
+            <Copy /> Скопировать ссылку
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={onReplace} className={MENU_ITEM}>
+            <RefreshCw /> Заменить видео
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 
@@ -290,4 +365,27 @@ async function moveScoreFiles(from: Item, to: string) {
   const [tab, audio] = await Promise.all([from.tabFile ? loadTabFile(from.id) : null, from.audioFile ? loadAudioFile(from.id) : null]);
   await Promise.all([tab ? saveTabFile(to, tab) : deleteTabFile(to), audio ? saveAudioFile(to, audio) : deleteAudioFile(to)]);
   await Promise.all([deleteTabFile(from.id), deleteAudioFile(from.id)]);
+}
+
+/** Copies text; where the clipboard API is refused (some in-app browsers), through a hidden field. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.appendChild(field);
+    field.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      field.remove();
+    }
+  }
 }
