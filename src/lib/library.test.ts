@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addBlockPatch, blocksOf, isMastered, masteredPatch, materialsOf, removeBlockPatch, tabOf } from "./library";
+import { addBlockPatch, blocksOf, isMastered, masteredPatch, materialsOf, removeBlockPatch, sameVideo, tabOf, videosOf, videosPatch } from "./library";
 import type { Item } from "@/shared/types";
 
 const item = (p: Partial<Item>): Item => ({ id: "a", type: "technique", title: "A", status: "active", links: [], createdAt: 0, ...p });
@@ -67,5 +67,34 @@ describe("library", () => {
     const synced = { tabFile: { name: "a.gp", size: 1 }, audioFile: { name: "a.mp3", size: 1 } };
     expect(materialsOf(item({ type: "song", video: { youtubeId: "x" }, ...synced }))).toEqual(["score", "video"]);
     expect(materialsOf(item({ type: "song", video: { youtubeId: "x" }, tab: "..." }))).toEqual(["video", "score"]);
+  });
+});
+
+describe("several videos", () => {
+  const a = { youtubeId: "aaaaaaaaaaa" };
+  const b = { instagramId: "Bcode" };
+  const c = { youtubeId: "ccccccccccc", start: 30 };
+
+  it("keeps the first in `video` (what an older app reads) and the rest after it", () => {
+    expect(videosPatch([a, b, c])).toEqual({ video: a, moreVideos: [b, c] });
+    expect(videosPatch([a])).toEqual({ video: a, moreVideos: undefined });
+    expect(videosPatch([])).toEqual({ video: undefined, moreVideos: undefined });
+  });
+
+  it("reads them back in order", () => {
+    expect(videosOf(item(videosPatch([a, b, c])))).toEqual([a, b, c]);
+    expect(videosOf(item({ video: a }))).toEqual([a]);
+    expect(videosOf(item({}))).toEqual([]);
+  });
+
+  it("a card with videos has the video block and plays them", () => {
+    const it2 = item({ ...videosPatch([a, b]) });
+    expect(blocksOf(it2)).toContain("video");
+    expect(materialsOf(it2)).toContain("video");
+  });
+
+  it("the same video with another start is still the same video", () => {
+    expect(sameVideo({ youtubeId: "ccccccccccc" }, c)).toBe(true);
+    expect(sameVideo(a, b)).toBe(false);
   });
 });

@@ -65,8 +65,10 @@ export interface Item {
   theory?: TheoryLink;
   /** Tab in alphaTex — played Songsterr-style with a cursor and sound */
   tab?: string;
-  /** Play-along video (YouTube or Instagram) */
+  /** Play-along video (YouTube or Instagram); the first one when there are several */
   video?: VideoLink;
+  /** The videos after the first (an older app sees only `video`); read all of them with videosOf() */
+  moreVideos?: VideoLink[];
   /** A Guitar Pro file is stored on this device for this item (IndexedDB) */
   tabFile?: { name: string; size: number };
   /** The recording the tab was written from (IndexedDB), played in sync with the notes */

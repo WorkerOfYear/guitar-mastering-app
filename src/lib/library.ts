@@ -1,4 +1,16 @@
-import type { BlockId, Item } from "@/shared/types";
+import type { BlockId, Item, VideoLink } from "@/shared/types";
+
+/** All of an item's videos, in order. */
+export const videosOf = (item: Pick<Item, "video" | "moreVideos">): VideoLink[] => (item.video ? [item.video, ...(item.moreVideos ?? [])] : (item.moreVideos ?? []));
+
+/** The edit that stores this list of videos: the first in `video` (what an older app reads), the rest after it. */
+export const videosPatch = (videos: VideoLink[]): Pick<Item, "video" | "moreVideos"> => ({
+  video: videos[0],
+  moreVideos: videos.length > 1 ? videos.slice(1) : undefined,
+});
+
+/** The same video (YouTube start offsets aside). */
+export const sameVideo = (a: VideoLink, b: VideoLink) => a.youtubeId === b.youtubeId && a.instagramId === b.instagramId;
 
 export type LibraryTab = "exercises" | "pieces";
 
@@ -31,7 +43,7 @@ export function blocksOf(item: Item): BlockId[] {
     return merged.filter((b, i) => merged.indexOf(b) === i);
   }
   const list: BlockId[] = [];
-  if (item.video) list.push("video");
+  if (videosOf(item).length) list.push("video");
   if (hasScore(item)) list.push("score");
   if (item.theory) list.push("board");
   if (hasTempo(item)) list.push("metronome");
@@ -74,14 +86,14 @@ export const MATERIAL_LABEL: Record<Material, string> = { video: "Видео", s
 export function materialsOf(item: Item): Material[] {
   if (isExercise(item))
     return blocksOf(item).filter(
-      (b): b is Material => (b === "video" && !!item.video) || (b === "score" && hasScore(item)) || (b === "board" && !!item.theory),
+      (b): b is Material => (b === "video" && videosOf(item).length > 0) || (b === "score" && hasScore(item)) || (b === "board" && !!item.theory),
     );
   const b = blocksOf(item);
   const tab = b.includes("score") && !!(item.tab || item.tabFile);
   const recording = b.includes("score") && !!item.audioFile;
   const list: Material[] = [];
   if (tab && item.audioFile) list.push("score");
-  if (b.includes("video") && item.video) list.push("video");
+  if (b.includes("video") && videosOf(item).length) list.push("video");
   if ((tab || recording) && !list.includes("score")) list.push("score");
   if (b.includes("board") && item.theory) list.push("board");
   return list;

@@ -25,13 +25,18 @@ const SHOWN = 4;
 export const EXERCISE_BLOCKS: BlockId[] = ["video", "score", "board", "metronome", "notes", "recorder"];
 export const PIECE_BLOCKS: BlockId[] = ["video", "score", "notes", "recorder"];
 
+/** Blocks that hold several things (videos): their chip stays after they're added and adds one more. */
+export const REPEATABLE: BlockId[] = ["video"];
+const MORE_TITLE: Partial<Record<BlockId, string>> = { video: "Ещё видео" };
+
 /**
  * Chips for the blocks not added yet, in a fixed order: the first four, then "Ещё…", which unfolds
  * the rest right here in the row. Adding one pulls the next one up, so there are always four.
+ * A repeatable block already there keeps its chip ("Ещё видео"): `onAdd` then adds one more to it.
  */
 export function BlockPicker({ have, onAdd, from = EXERCISE_BLOCKS }: { have: BlockId[]; onAdd: (id: BlockId) => void; from?: BlockId[] }) {
   const [all, setAll] = useState(false);
-  const missing = from.filter((b) => !have.includes(b));
+  const missing = from.filter((b) => !have.includes(b) || REPEATABLE.includes(b));
   if (!missing.length) return null;
   const shown = all ? missing : missing.slice(0, SHOWN);
   return (
@@ -47,7 +52,7 @@ export function BlockPicker({ have, onAdd, from = EXERCISE_BLOCKS }: { have: Blo
               onAdd(id);
             }}
           >
-            <Icon /> {BLOCK_META[id].title}
+            <Icon /> {(have.includes(id) && MORE_TITLE[id]) || BLOCK_META[id].title}
           </AddChip>
         );
       })}

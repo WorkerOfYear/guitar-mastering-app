@@ -17,7 +17,7 @@ import { ImprovPanel } from "@/features/improv/ImprovPanel";
 import { formatClock, useNow, useWakeLock } from "@/lib/hooks";
 import { localDate } from "@/lib/date";
 import { findSection, startingBpm, unitTitle } from "@/lib/progress";
-import { MATERIAL_LABEL, hasBlock, materialsOf, shownText, withMetronome, type Material } from "@/lib/library";
+import { MATERIAL_LABEL, hasBlock, materialsOf, shownText, videosOf, withMetronome, type Material } from "@/lib/library";
 import { RecordButton } from "@/features/library/Takes";
 import { ON_TAB, VIEW_META, VIEW_NEXT } from "@/features/library/MediaCard";
 import { loadAudioFile, loadTabFile } from "@/lib/tabFiles";
@@ -343,10 +343,10 @@ interface StageProps {
 /** What plays for the current exercise: the chosen material (video, notes, neck), or the card. Nothing starts on its own. */
 function Stage({ entry, item, material, control, onBlocked }: StageProps) {
   if (!entry || !item) return null;
-  if (material === "video" && item.video)
+  if (material === "video" && videosOf(item).length)
     return (
       <div className="space-y-3">
-        <VideoPlayer key={item.id} itemId={item.id} video={item.video} playing={false} onBlocked={onBlocked} control={control} />
+        <VideoStage key={item.id} item={item} control={control} onBlocked={onBlocked} />
         <Description item={item} />
       </div>
     );
@@ -358,6 +358,28 @@ function Stage({ entry, item, material, control, onBlocked }: StageProps) {
     <div className="space-y-3">
       {material === "board" && item.theory && <ItemBoard link={item.theory} />}
       <EntryCard entry={entry} />
+    </div>
+  );
+}
+
+/** The item's video; with several, buttons above it switch between them. */
+function VideoStage({ item, control, onBlocked }: { item: Item; control: RefObject<PlayerControl | null>; onBlocked: (b: boolean) => void }) {
+  const videos = videosOf(item);
+  const [i, setI] = useState(0);
+  const at = Math.min(i, videos.length - 1);
+  const v = videos[at];
+  return (
+    <div className="space-y-2">
+      {videos.length > 1 && (
+        <ScrollRow>
+          {videos.map((_, j) => (
+            <Chip key={j} active={j === at} onClick={() => setI(j)}>
+              Видео {j + 1}
+            </Chip>
+          ))}
+        </ScrollRow>
+      )}
+      <VideoPlayer key={`${v.youtubeId ?? v.instagramId}-${at}`} itemId={item.id} video={v} playing={false} onBlocked={onBlocked} control={control} />
     </div>
   );
 }

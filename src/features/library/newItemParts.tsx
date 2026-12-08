@@ -6,20 +6,93 @@ import { haptic } from "@/app/telegram";
 import { cn } from "@/lib/utils";
 import { TAB_ACCEPT, TAB_MAX } from "./MediaCard";
 import { TabSearch } from "./TabSearch";
+import { sameVideo } from "@/lib/library";
+import { parseVideo } from "@/lib/videoLink";
+import { withScheme } from "@/lib/youtubeLink";
+import type { VideoLink } from "@/shared/types";
 
 // Pieces of the "new exercise" and "new piece" forms.
 
 /** Checks a picked file's size before taking it. */
 export const pickFile = (max: number, set: (f: File) => void, tooBig: string) => (f: File) => (f.size > max ? toast.error(tooBig) : set(f));
 
-export function VideoField({ value, onChange, error }: { value: string; onChange: (v: string) => void; error: boolean }) {
+export function VideoField({
+  value,
+  onChange,
+  error,
+  onRemove,
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  error: boolean;
+  onRemove?: () => void;
+  autoFocus?: boolean;
+}) {
   return (
     <div className="space-y-1.5">
-      <div className="relative">
-        <Video className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
-        <Input value={value} onChange={(e) => onChange(e.target.value)} inputMode="url" placeholder="Ссылка YouTube (можно с таймкодом) или Instagram" className="pl-10 text-sm" />
+      <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Video className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
+          <Input
+            autoFocus={autoFocus}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            inputMode="url"
+            placeholder="Ссылка YouTube (можно с таймкодом) или Instagram"
+            className="pl-10 text-sm"
+          />
+        </div>
+        {onRemove && (
+          <Button variant="ghost" size="icon" aria-label="Убрать ссылку" onClick={onRemove} className="shrink-0">
+            <X />
+          </Button>
+        )}
       </div>
       {error && <p className="px-1 text-xs text-guide">Не похоже на ссылку YouTube или Instagram</p>}
+    </div>
+  );
+}
+
+/** The video links typed into a new item's form, one field per video; `on` while the form has the video block. */
+export function useVideoLinks(on: boolean) {
+  const [urls, setUrls] = useState<string[]>([""]);
+  const parsed = urls.map((u) => (u.trim() ? parseVideo(u) : null));
+  const found: { video: VideoLink; link: string }[] = [];
+  if (on)
+    parsed.forEach((v, i) => {
+      if (v && !found.some((f) => sameVideo(f.video, v))) found.push({ video: v, link: withScheme(urls[i]) });
+    });
+  return {
+    urls,
+    setUrls,
+    /** Some field holds something that isn't a video link */
+    error: on && urls.some((u, i) => !!u.trim() && !parsed[i]),
+    /** The videos, without repeats, in the order typed */
+    videos: found.map((f) => f.video),
+    links: found.map((f) => f.link),
+    first: found[0] as { video: VideoLink; link: string } | undefined,
+    /** One more empty field ("Ещё видео") */
+    addField: () => setUrls((u) => [...u, ""]),
+    parsed,
+  };
+}
+
+/** The fields of useVideoLinks: a field per video, removable while there are several. */
+export function VideoFields({ links }: { links: ReturnType<typeof useVideoLinks> }) {
+  const { urls, setUrls, parsed } = links;
+  return (
+    <div className="space-y-2">
+      {urls.map((u, i) => (
+        <VideoField
+          key={i}
+          value={u}
+          autoFocus={i > 0}
+          onChange={(v) => setUrls((list) => list.map((x, j) => (j === i ? v : x)))}
+          error={!!u.trim() && !parsed[i]}
+          onRemove={urls.length > 1 ? () => setUrls((list) => list.filter((_, j) => j !== i)) : undefined}
+        />
+      ))}
     </div>
   );
 }

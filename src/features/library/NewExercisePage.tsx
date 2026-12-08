@@ -7,10 +7,8 @@ import { PageHeader } from "@/components/ui/Placeholder";
 import { DEFAULT_BOARD, TheoryPicker } from "@/components/fretboard/TheoryPicker";
 import { BlockPicker, BlockShell } from "./blocks";
 import { MetronomeBlock } from "./ItemBlocks";
-import { ScoreFields, VideoField } from "./newItemParts";
-import { defaultExerciseTitle } from "@/lib/library";
-import { withScheme } from "@/lib/youtubeLink";
-import { parseVideo } from "@/lib/videoLink";
+import { ScoreFields, VideoFields, useVideoLinks } from "./newItemParts";
+import { defaultExerciseTitle, videosPatch } from "@/lib/library";
 import { saveTabFile } from "@/lib/tabFiles";
 import { fileTitle, youtubeTitle } from "@/lib/titles";
 import { choiceOf, theoryView } from "@/music/theoryView";
@@ -23,7 +21,6 @@ export function NewExercisePage() {
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
   const [blocks, setBlocks] = useState<BlockId[]>([]);
-  const [videoUrl, setVideoUrl] = useState("");
   const [videoTitle, setVideoTitle] = useState<string | null>(null);
   const [tabFile, setTabFile] = useState<File | null>(null);
   const [board, setBoard] = useState<TheoryLink>(DEFAULT_BOARD);
@@ -35,15 +32,16 @@ export function NewExercisePage() {
   const [busy, setBusy] = useState(false);
 
   const has = (b: BlockId) => blocks.includes(b);
-  const video = has("video") && videoUrl.trim() ? parseVideo(videoUrl) : null;
-  const videoError = has("video") && !!videoUrl.trim() && !video;
+  const videoLinks = useVideoLinks(has("video"));
+  const video = videoLinks.first?.video ?? null;
+  const videoError = videoLinks.error;
 
   useEffect(() => {
     setVideoTitle(null);
-    // Instagram's oEmbed needs an app token, so only YouTube gives a title.
-    if (!video?.youtubeId) return;
+    // Instagram's oEmbed needs an app token, so only YouTube gives a title (of the first video).
+    if (!video?.youtubeId || !videoLinks.first) return;
     const ctl = new AbortController();
-    void youtubeTitle(withScheme(videoUrl), ctl.signal).then((t) => !ctl.signal.aborted && setVideoTitle(t));
+    void youtubeTitle(videoLinks.first.link, ctl.signal).then((t) => !ctl.signal.aborted && setVideoTitle(t));
     return () => ctl.abort();
   }, [video?.youtubeId]);
 
@@ -60,7 +58,7 @@ export function NewExercisePage() {
     setBusy(true);
     try {
       const fields: Partial<Item> = {
-        ...(video ? { video } : {}),
+        ...(videoLinks.videos.length ? videosPatch(videoLinks.videos) : {}),
         ...(has("board") ? { theory: board } : {}),
         ...(has("metronome") ? tempo : {}),
         ...(has("notes") ? { notes } : {}),
@@ -71,7 +69,7 @@ export function NewExercisePage() {
         type: "technique",
         status: "active",
         blocks,
-        links: video ? [withScheme(videoUrl)] : [],
+        links: videoLinks.links,
         ...fields,
       });
       if (tabFile && has("score")) {
@@ -90,7 +88,7 @@ export function NewExercisePage() {
       case "video":
         return (
           <div>
-            <VideoField value={videoUrl} onChange={setVideoUrl} error={videoError} />
+            <VideoFields links={videoLinks} />
           </div>
         );
       case "score":
@@ -128,7 +126,7 @@ export function NewExercisePage() {
         </BlockShell>
       ))}
       {!blocks.length && <p className="px-1 text-sm text-muted">Собери упражнение из блоков — добавь то, что нужно:</p>}
-      <BlockPicker have={blocks} onAdd={(id) => setBlocks((b) => [...b, id])} />
+      <BlockPicker have={blocks} onAdd={(id) => (has(id) ? id === "video" && videoLinks.addField() : setBlocks((b) => [...b, id]))} />
       <Button size="lg" disabled={videoError || busy} onClick={() => void create()} className="w-full">
         {busy ? <LoaderCircle className="animate-spin" /> : <Plus />} Создать
       </Button>

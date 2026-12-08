@@ -5,9 +5,8 @@ import { LoaderCircle, Plus } from "lucide-react";
 import { Button, Input, Textarea } from "@/components/ui";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { BlockPicker, BlockShell, PIECE_BLOCKS } from "./blocks";
-import { ScoreFields, VideoField } from "./newItemParts";
-import { withScheme } from "@/lib/youtubeLink";
-import { parseVideo } from "@/lib/videoLink";
+import { ScoreFields, VideoFields, useVideoLinks } from "./newItemParts";
+import { videosPatch } from "@/lib/library";
 import { saveTabFile } from "@/lib/tabFiles";
 import { fileTitle, songQuery, youtubeTitle } from "@/lib/titles";
 import { useData } from "@/store/data";
@@ -19,7 +18,6 @@ export function NewPiecePage() {
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
   const [blocks, setBlocks] = useState<BlockId[]>([]);
-  const [videoUrl, setVideoUrl] = useState("");
   const [videoTitle, setVideoTitle] = useState<string | null>(null);
   const [tabFile, setTabFile] = useState<File | null>(null);
   // Tab and sheet-music links picked in the web search; they go into the item's links.
@@ -27,15 +25,16 @@ export function NewPiecePage() {
   const [busy, setBusy] = useState(false);
 
   const has = (b: BlockId) => blocks.includes(b);
-  const video = has("video") && videoUrl.trim() ? parseVideo(videoUrl) : null;
-  const videoError = has("video") && !!videoUrl.trim() && !video;
+  const videoLinks = useVideoLinks(has("video"));
+  const video = videoLinks.first?.video ?? null;
+  const videoError = videoLinks.error;
 
   useEffect(() => {
     setVideoTitle(null);
-    // Instagram's oEmbed needs an app token, so only YouTube gives a title.
-    if (!video?.youtubeId) return;
+    // Instagram's oEmbed needs an app token, so only YouTube gives a title (of the first video).
+    if (!video?.youtubeId || !videoLinks.first) return;
     const ctl = new AbortController();
-    void youtubeTitle(withScheme(videoUrl), ctl.signal).then((t) => !ctl.signal.aborted && setVideoTitle(t));
+    void youtubeTitle(videoLinks.first.link, ctl.signal).then((t) => !ctl.signal.aborted && setVideoTitle(t));
     return () => ctl.abort();
   }, [video?.youtubeId]);
 
@@ -59,8 +58,8 @@ export function NewPiecePage() {
         status: "active",
         blocks,
         sections: [],
-        links: video ? [withScheme(videoUrl)] : [],
-        ...(video ? { video } : {}),
+        links: videoLinks.links,
+        ...(videoLinks.videos.length ? videosPatch(videoLinks.videos) : {}),
         ...(has("notes") ? { notes } : {}),
       });
       if (tabFile && has("score")) {
@@ -77,7 +76,7 @@ export function NewPiecePage() {
   const body = (id: BlockId) => {
     switch (id) {
       case "video":
-        return <VideoField value={videoUrl} onChange={setVideoUrl} error={videoError} />;
+        return <VideoFields links={videoLinks} />;
       case "score":
         return (
           <ScoreFields file={tabFile} onFile={setTabFile} query={query} auto={!!(video && videoTitle)} initialMode="search" />
@@ -101,7 +100,7 @@ export function NewPiecePage() {
         </BlockShell>
       ))}
       {!blocks.length && <p className="px-1 text-sm text-muted">Собери произведение из блоков — добавь то, что нужно:</p>}
-      <BlockPicker from={PIECE_BLOCKS} have={blocks} onAdd={(id) => setBlocks((b) => [...b, id])} />
+      <BlockPicker from={PIECE_BLOCKS} have={blocks} onAdd={(id) => (has(id) ? id === "video" && videoLinks.addField() : setBlocks((b) => [...b, id]))} />
       <Button size="lg" disabled={videoError || busy} onClick={() => void create()} className="w-full">
         {busy ? <LoaderCircle className="animate-spin" /> : <Plus />} Создать
       </Button>

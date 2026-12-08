@@ -1,17 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { Check, Pencil, RefreshCw, Video } from "lucide-react";
+import { Check, Pencil, Plus, RefreshCw, Trash2, Video, X } from "lucide-react";
 import { Button, Input, NumberField, SectionTitle, Textarea } from "@/components/ui";
 import { ItemBoard } from "@/components/fretboard/ItemBoard";
 import { DEFAULT_BOARD, TheoryPicker } from "@/components/fretboard/TheoryPicker";
 import { VideoPlayer } from "@/components/video/VideoPlayer";
-import { addBlockPatch, blocksOf, isExercise, removeBlockPatch } from "@/lib/library";
+import { addBlockPatch, blocksOf, isExercise, removeBlockPatch, sameVideo, videosOf, videosPatch } from "@/lib/library";
 import { choiceOf, theoryView } from "@/music/theoryView";
 import { withScheme } from "@/lib/youtubeLink";
 import { parseVideo, videoSite } from "@/lib/videoLink";
 import { deleteVideoFile } from "@/lib/tabFiles";
 import { useData } from "@/store/data";
-import type { BlockId, Item } from "@/shared/types";
+import type { BlockId, Item, VideoLink } from "@/shared/types";
 import { BlockPicker, BlockShell, EXERCISE_BLOCKS, PIECE_BLOCKS } from "./blocks";
 import { MediaCard } from "./MediaCard";
 import { TakesList } from "./Takes";
@@ -29,6 +29,8 @@ export function ItemBlocks({ item }: { item: Item }) {
   const fresh = !!(useLocation().state as { fresh?: boolean } | null)?.fresh;
   const [open, setOpen] = useState<BlockId[]>(() => (fresh ? blocks : []));
   const toggle = (id: BlockId) => setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+  // "Ещё видео" on a block that is there: it opens with a field for one more (a new count each press).
+  const [adding, setAdding] = useState(0);
   return (
     <section>
       <SectionTitle>Из чего состоит</SectionTitle>
@@ -42,7 +44,7 @@ export function ItemBlocks({ item }: { item: Item }) {
             summary={blockSummary(id, item)}
             onRemove={() => update(removeBlockPatch(item, id))}
           >
-            <BlockBody id={id} item={item} update={update} />
+            <BlockBody id={id} item={item} update={update} adding={adding} />
           </BlockShell>
         ))}
         {!blocks.length && (
@@ -56,8 +58,9 @@ export function ItemBlocks({ item }: { item: Item }) {
           from={piece ? PIECE_BLOCKS : EXERCISE_BLOCKS}
           have={blocks}
           onAdd={(id) => {
-            update(addBlockPatch(item, id));
-            setOpen((o) => [...o, id]);
+            if (blocks.includes(id)) setAdding((n) => n + 1);
+            else update(addBlockPatch(item, id));
+            setOpen((o) => (o.includes(id) ? o : [...o, id]));
           }}
         />
       </div>
@@ -68,8 +71,12 @@ export function ItemBlocks({ item }: { item: Item }) {
 /** What a folded block holds, in a few words. */
 function blockSummary(id: BlockId, item: Item): string {
   switch (id) {
-    case "video":
-      return item.video ? `${videoSite(item.video)}${item.video.start ? ` с ${Math.floor(item.video.start / 60)}:${String(Math.floor(item.video.start % 60)).padStart(2, "0")}` : ""}` : "ссылка не добавлена";
+    case "video": {
+      const videos = videosOf(item);
+      if (videos.length > 1) return `${videos.length} видео: ${[...new Set(videos.map(videoSite))].join(", ")}`;
+      const v = videos[0];
+      return v ? `${videoSite(v)}${v.start ? ` с ${Math.floor(v.start / 60)}:${String(Math.floor(v.start % 60)).padStart(2, "0")}` : ""}` : "ссылка не добавлена";
+    }
     case "audio":
       return item.audioFile?.name ?? "файл не загружен";
     case "score":
@@ -85,10 +92,10 @@ function blockSummary(id: BlockId, item: Item): string {
   }
 }
 
-function BlockBody({ id, item, update }: { id: BlockId; item: Item; update: (patch: Partial<Item>) => void }) {
+function BlockBody({ id, item, update, adding }: { id: BlockId; item: Item; update: (patch: Partial<Item>) => void; adding: number }) {
   switch (id) {
     case "video":
-      return <VideoBlock item={item} update={update} />;
+      return <VideoBlock item={item} update={update} adding={adding} />;
     case "score":
       // The recording is bound to the tabs here (for pieces and exercises alike).
       return <MediaCard item={item} part="score" />;
@@ -116,38 +123,104 @@ function BlockBody({ id, item, update }: { id: BlockId; item: Item; update: (pat
   }
 }
 
-/** The video, or a field for its link until there is one. */
-export function VideoBlock({ item, update }: { item: Item; update: (patch: Partial<Item>) => void }) {
-  const [url, setUrl] = useState("");
-  const [edit, setEdit] = useState(false);
-  const parsed = url.trim() ? parseVideo(url) : null;
-  const save = () => {
-    if (!parsed) return;
-    const link = withScheme(url);
-    if (item.video && (item.video.instagramId !== parsed.instagramId || item.video.youtubeId !== parsed.youtubeId)) void deleteVideoFile(item.id, item.video);
-    update({ video: parsed, links: item.links.includes(link) ? item.links : [...item.links, link] });
-    setUrl("");
-    setEdit(false);
+/**
+ * The item's videos, one under another, each can be replaced or removed; under them "Ещё видео" adds one more.
+ * With none yet, the field for the first link. `adding` changes when the block's chip asks for one more video.
+ */
+export function VideoBlock({ item, update, adding = 0 }: { item: Item; update: (patch: Partial<Item>) => void; adding?: number }) {
+  const videos = videosOf(item);
+  const [replacing, setReplacing] = useState<number | null>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    if (adding) setMore(true);
+  }, [adding]);
+
+  /** Stores the list; a new link also goes into the item's links. */
+  const store = (list: VideoLink[], link?: string) =>
+    update({ ...videosPatch(list), ...(link && !item.links.includes(link) ? { links: [...item.links, link] } : {}) });
+  const add = (v: VideoLink, link: string) => {
+    store([...videos, v], link);
+    setMore(false);
   };
-  if (item.video && !edit)
-    return (
-      <div className="space-y-2">
-        <VideoPlayer itemId={item.id} video={item.video} playing={false} />
-        <Button variant="ghost" size="sm" onClick={() => setEdit(true)} className="w-full">
-          <RefreshCw className="size-4" /> Заменить видео
+  const replace = (i: number, v: VideoLink, link: string) => {
+    if (!sameVideo(videos[i], v)) void deleteVideoFile(item.id, videos[i]);
+    store(videos.map((x, j) => (j === i ? v : x)), link);
+    setReplacing(null);
+  };
+  const remove = (i: number) => {
+    void deleteVideoFile(item.id, videos[i]);
+    store(videos.filter((_, j) => j !== i));
+  };
+  const taken = (v: VideoLink, except?: number) => videos.some((x, j) => j !== except && sameVideo(x, v));
+
+  return (
+    <div className="space-y-4">
+      {videos.map((v, i) => (
+        <div key={`${v.youtubeId ?? v.instagramId}-${i}`} className="space-y-2">
+          {videos.length > 1 && (
+            <p className="px-1 text-xs font-semibold text-muted">
+              Видео {i + 1} · {videoSite(v)}
+            </p>
+          )}
+          <VideoPlayer itemId={item.id} video={v} playing={false} />
+          {replacing === i ? (
+            <VideoLinkField autoFocus taken={(x) => taken(x, i)} onSave={(x, link) => replace(i, x, link)} onCancel={() => setReplacing(null)} />
+          ) : (
+            <div className="flex gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setReplacing(i)} className="flex-1">
+                <RefreshCw className="size-4" /> Заменить
+              </Button>
+              <Button variant="destructive-ghost" size="sm" onClick={() => remove(i)} className="flex-1">
+                <Trash2 className="size-4" /> Убрать
+              </Button>
+            </div>
+          )}
+        </div>
+      ))}
+      {!videos.length || more ? (
+        <VideoLinkField autoFocus={more} taken={(x) => taken(x)} onSave={add} onCancel={videos.length ? () => setMore(false) : undefined} />
+      ) : (
+        <Button variant="dashed" size="sm" onClick={() => setMore(true)} className="w-full">
+          <Plus className="size-4" /> Ещё видео
         </Button>
-      </div>
-    );
+      )}
+    </div>
+  );
+}
+
+/** A field for a video link with a save button; says when the link isn't a video or the video is already there. */
+function VideoLinkField({
+  onSave,
+  onCancel,
+  taken,
+  autoFocus,
+}: {
+  onSave: (video: VideoLink, link: string) => void;
+  onCancel?: () => void;
+  taken: (video: VideoLink) => boolean;
+  autoFocus?: boolean;
+}) {
+  const [url, setUrl] = useState("");
+  const parsed = url.trim() ? parseVideo(url) : null;
+  const dup = !!parsed && taken(parsed);
+  const save = () => {
+    if (!parsed || dup) return;
+    onSave(parsed, withScheme(url));
+    setUrl("");
+  };
   return (
     <div className="space-y-1.5">
       <div className="flex gap-2">
         <div className="relative min-w-0 flex-1">
           <Video className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" />
           <Input
-            autoFocus={edit}
+            autoFocus={autoFocus}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && save()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") save();
+              if (e.key === "Escape") onCancel?.();
+            }}
             inputMode="url"
             placeholder="Ссылка YouTube (можно с таймкодом) или Instagram"
             className="h-12 pl-10 text-sm"
@@ -156,8 +229,14 @@ export function VideoBlock({ item, update }: { item: Item; update: (patch: Parti
         <Button variant="secondary" size="icon" aria-label="Сохранить видео" onClick={save} className="size-12">
           <Check />
         </Button>
+        {onCancel && (
+          <Button variant="ghost" size="icon" aria-label="Отмена" onClick={onCancel} className="size-12">
+            <X />
+          </Button>
+        )}
       </div>
       {!!url.trim() && !parsed && <p className="px-1 text-xs text-guide">Не похоже на ссылку YouTube или Instagram</p>}
+      {dup && <p className="px-1 text-xs text-guide">Это видео уже есть</p>}
     </div>
   );
 }
