@@ -78,6 +78,7 @@ export const VIEW_META = {
 
 import { withScheme } from "@/lib/youtubeLink";
 import { parseVideo, videoShortUrl, videoSite } from "@/lib/videoLink";
+import { videosOf } from "@/lib/library";
 
 /** The original recording or the synthesizer. */
 export function SourceSwitch({ recording, onChange }: { recording: boolean; onChange: (v: boolean) => void }) {
@@ -295,12 +296,16 @@ export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "
   const audioReady = useAuth((s) => s.server.audio);
   const [grabbing, setGrabbing] = useState(false);
   const [grabAttempt, setGrabAttempt] = useState(1);
-  const grabAudio = async () => {
-    if (!item.video) return;
+  // Which of the item's videos the sound is being taken from (by number), shown while it comes.
+  const [grabbingFrom, setGrabbingFrom] = useState(0);
+  const grabAudio = async (n = 0) => {
+    const video = videosOf(item)[n];
+    if (!video) return;
     if (!audioReady) return toast.error("Сервер звука не подключён к API — см. server/api/README.md");
     setGrabbing(true);
+    setGrabbingFrom(n);
     try {
-      const { data, name, updatedAt } = await fetchVideoAudio(item.video, item.id, setGrabAttempt);
+      const { data, name, updatedAt } = await fetchVideoAudio(video, item.id, setGrabAttempt);
       await setRecording(data, { name, size: data.byteLength, fromVideo: true }, updatedAt);
     } catch (e) {
       toast.error("Не удалось взять звук из видео", { description: (e as Error).message });
@@ -753,36 +758,50 @@ export function MediaCard({ item, part = "all" }: { item: Item; part?: "all" | "
         <MatchWarnings warnings={item.audioWarnings} />
       </div>
     );
-    // Two ways to bind the sound: from the item's video, or a file of one's own.
-    const videoOk = !!item.video && audioReady;
-    const videoHint = !item.video ? "сначала добавь блок «Видео»" : !audioReady ? "сервер звука не подключён" : "табы пойдут за записью из видео";
+    // Ways to bind the sound: from one of the item's videos (each its own line when there are several), or a file.
+    const videos = videosOf(item);
+    const videoOk = videos.length > 0 && audioReady;
+    const videoHint = !videos.length ? "сначала добавь блок «Видео»" : !audioReady ? "сервер звука не подключён" : "табы пойдут за записью из видео";
+    // The sound is bound to notes: nothing to bind it to until the tabs or notes are loaded.
+    const noNotes = !item.tab && !item.tabFile;
     const audioFileInput = (
       <input ref={audioInput} type="file" accept={AUDIO_ACCEPT} hidden onChange={(e) => e.target.files?.[0] && void uploadAudio(e.target.files[0])} />
     );
-    const videoTitle = grabbing ? `Беру звук из видео…${grabAttempt > 1 ? ` (${grabAttempt})` : ""}` : "Из видео";
+    const videoTitle = grabbing
+      ? `Беру звук из видео${videos.length > 1 ? ` ${grabbingFrom + 1}` : ""}…${grabAttempt > 1 ? ` (${grabAttempt})` : ""}`
+      : "Из видео";
     // "Привязать аудио ▾" opens the two ways: the video's sound or a file of one's own.
     const bindMenu = !bound && (
       <div className="flex">
         <DropdownMenu.Root modal={false}>
           <DropdownMenu.Trigger asChild>
-            <Button variant="dashed" size="sm" className="group h-10 active:scale-100">
+            <Button
+              variant="dashed"
+              size="sm"
+              disabled={noNotes && !grabbing}
+              title={noNotes ? "Сначала загрузи табы или ноты — звук привязывается к ним" : undefined}
+              className="group h-10 active:scale-100 disabled:opacity-50"
+            >
               {grabbing ? <LoaderCircle className="size-4 animate-spin" /> : <Link2 className="size-4" />} {grabbing ? videoTitle : "Привязать аудио"}
               <ChevronDown className="size-4 text-muted transition-transform group-data-[state=open]:rotate-180" />
             </Button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content align="start" sideOffset={6} className="z-50 w-72 rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-xl">
-              <DropdownMenu.Item
-                disabled={!videoOk}
-                onSelect={() => void grabAudio()}
-                className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2"
-              >
-                <Video className="size-5 shrink-0 text-accent" />
-                <span>
-                  <span className="block text-sm font-semibold">Звук из видео</span>
-                  <span className="block text-xs text-muted">{videoHint}</span>
-                </span>
-              </DropdownMenu.Item>
+              {(videos.length > 1 && videoOk ? videos : [videos[0]]).map((v, n) => (
+                <DropdownMenu.Item
+                  key={n}
+                  disabled={!videoOk}
+                  onSelect={() => void grabAudio(n)}
+                  className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2"
+                >
+                  <Video className="size-5 shrink-0 text-accent" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold">{videos.length > 1 && videoOk ? `Звук из видео ${n + 1}` : "Звук из видео"}</span>
+                    <span className="block truncate text-xs text-muted">{videos.length > 1 && videoOk && v ? videoShortUrl(v) : videoHint}</span>
+                  </span>
+                </DropdownMenu.Item>
+              ))}
               <DropdownMenu.Item
                 onSelect={() => audioInput.current?.click()}
                 className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 outline-none data-[highlighted]:bg-surface-2"
