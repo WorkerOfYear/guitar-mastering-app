@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "r
 import { LazyMotion, MotionConfig, m } from "motion/react";
 import { ChevronLeft } from "lucide-react";
 import { tg } from "./telegram";
+import { loadSamples } from "@/audio/clicks";
 import { BeatFlash } from "@/components/metronome/MetronomePanel";
 import { Button } from "@/components/ui";
 import { Toaster } from "@/components/ui/sonner";
@@ -99,11 +100,12 @@ const isSettingsCategory = (path: string) => /^\/settings\/(?!plan(\/|$))/.test(
  */
 const pageKey = (path: string) => (isSettingsCategory(path) ? "/settings" : path);
 
-/** Once the first screen has settled, loads the others one by one, so that opening them doesn't wait for the network. */
+/** Once the first screen has settled, gets the metronome's clicks ready and loads the others one by one, so that neither waits when asked for. */
 function usePagesAhead() {
   useEffect(() => {
     let off = false;
     const timer = window.setTimeout(async () => {
+      void loadSamples();
       for (const get of pageLoads) {
         if (off) return;
         // No network: the screen is loaded when it is opened, as before.

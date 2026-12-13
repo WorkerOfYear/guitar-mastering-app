@@ -16,7 +16,8 @@ export function audio() {
     const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
     if (session) session.type = "playback";
   }
-  if (ctx.state === "suspended") void ctx.resume();
+  // Suspended, or "interrupted" on iPhones (after a call, another app's sound).
+  if (ctx.state !== "running") void ctx.resume();
   return { ctx, out: master! };
 }
 

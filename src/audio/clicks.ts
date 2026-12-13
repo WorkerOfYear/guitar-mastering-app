@@ -1,4 +1,7 @@
 import { audio } from "./player";
+// Built into the app's code (17 KB): the first click must not wait for the network.
+import pingpong from "./sounds/pingpong2.mp3?inline";
+import finger from "./sounds/finger_click.mp3?inline";
 
 // Click sounds. «Метрономус» plays the two recordings from metronom.us (finger click, ping-pong accent);
 // the others are synthesized, so they need no files.
@@ -50,19 +53,19 @@ export const samplesReady = () => buffers.size === Object.keys(SAMPLE_FILES).len
 
 // ---------- recordings
 
-const SAMPLE_FILES = { accent: "pingpong2.mp3", beat: "finger_click.mp3" } as const;
+const SAMPLE_FILES = { accent: pingpong, beat: finger } as const;
 const buffers = new Map<string, AudioBuffer>();
 let loading: Promise<void> | null = null;
 
-/** Fetch and decode the recordings once; until they are ready the classic beep stands in. */
+/** Decodes the recordings once, with no tap needed; until they are ready the classic beep stands in. */
 export function loadSamples() {
   loading ??= (async () => {
-    const { ctx } = audio();
+    // Not the playing context: that one may only be made in a tap.
+    const decoder = new OfflineAudioContext(1, 1, 48000);
     await Promise.all(
       Object.values(SAMPLE_FILES).map(async (file) => {
-        const res = await fetch(`${import.meta.env.BASE_URL}sounds/${file}`);
-        if (!res.ok) throw new Error(`sound ${file}: ${res.status}`);
-        buffers.set(file, await ctx.decodeAudioData(await res.arrayBuffer()));
+        const bytes = Uint8Array.from(atob(file.slice(file.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+        buffers.set(file, await decoder.decodeAudioData(bytes.buffer));
       }),
     );
   })().catch(() => {

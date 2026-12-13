@@ -47,7 +47,8 @@ function begin() {
   const { ctx } = audio();
   tick = 0;
   lastPerBar = 0;
-  nextTime = ctx.currentTime + 0.08;
+  // At once when the sound is already on; just switched on, it needs a moment or the first click is cut.
+  nextTime = ctx.currentTime + (ctx.state === "running" ? 0.02 : 0.08);
   schedule();
   timer = setInterval(schedule, TIMER_MS);
 }
