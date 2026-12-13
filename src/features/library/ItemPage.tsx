@@ -5,7 +5,7 @@ import { Badge, Button, Card, Input, Toggle } from "@/components/ui";
 import { PickMenu } from "@/components/ui/PickMenu";
 import { shelfIcon } from "@/components/ui/icons";
 import { isExercise, isMastered, masteredPatch } from "@/lib/library";
-import { shelfOf, shelfPatch, topicOf, wordsOf } from "@/lib/shelves";
+import { shelfOf, shelfPatch, topicOf } from "@/lib/shelves";
 import { ItemBlocks } from "./ItemBlocks";
 import { useData, useShelves } from "@/store/data";
 
@@ -26,20 +26,19 @@ export function ItemPage() {
     );
   const exercise = isExercise(item);
   const shelf = shelfOf(item, shelves);
-  const words = wordsOf(shelf);
   const topic = topicOf(item, shelves);
 
   const update = (patch: Parameters<typeof data.updateItem>[1]) => data.updateItem(item.id, patch);
 
   return (
     <div className="space-y-3 pt-2">
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <PickBadge
           label="Раздел"
           icon={shelfIcon(shelf.icon)}
           value={shelf.id}
-          title={words.one}
-          options={shelves.map((s) => ({ value: s.id, title: wordsOf(s).one, icon: shelfIcon(s.icon) }))}
+          title={shelf.title}
+          options={shelves.map((s) => ({ value: s.id, title: s.title, icon: shelfIcon(s.icon) }))}
           onPick={(to) => update(shelfPatch(item, shelves.find((s) => s.id === to)!, shelves))}
         />
         {shelf.topics?.length ? (
@@ -79,7 +78,7 @@ export function ItemPage() {
       {/* Only pieces get the "learned" mark; the rest is practised, not finished. */}
       {!exercise && (
         <Card className="py-1">
-          <Toggle label={words.one === "Произведение" ? "Произведение разобрано" : "Разобрано"} checked={isMastered(item)} onChange={(on) => update(masteredPatch(item, on))} />
+          <Toggle label="Разобрано" checked={isMastered(item)} onChange={(on) => update(masteredPatch(item, on))} />
         </Card>
       )}
 
@@ -101,7 +100,7 @@ export function ItemPage() {
         </div>
       ) : (
         <Button variant="destructive-ghost" onClick={() => setConfirmDelete(true)} className="w-full">
-          <Trash2 className="size-4" /> Удалить {words.remove}
+          <Trash2 className="size-4" /> Удалить карточку
         </Button>
       )}
     </div>
@@ -126,7 +125,7 @@ function PickBadge<T extends string>({
 }) {
   return (
     <PickMenu value={value} options={options} onPick={onPick}>
-      <button type="button" aria-label={`${label}: ${title}. Изменить`} className="-my-1.5 rounded-full py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+      <button type="button" aria-label={`${label}: ${title}. Изменить`} className="-my-1.5 flex rounded-full py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
         <Badge variant="soft">
           {Icon && <Icon />} {title} <ChevronDown className="opacity-60" />
         </Badge>

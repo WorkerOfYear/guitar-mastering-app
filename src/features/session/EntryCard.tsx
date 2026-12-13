@@ -5,7 +5,7 @@ import { shelfIcon } from "@/components/ui/icons";
 import { cleanBpm, findSection, lastEntry, targetBpm } from "@/lib/progress";
 import { shownText } from "@/lib/library";
 import { localDate } from "@/lib/date";
-import { shelfOf, wordsOf } from "@/lib/shelves";
+import { shelfOf } from "@/lib/shelves";
 import { useData, useShelves } from "@/store/data";
 import type { PlanEntry } from "@/shared/types";
 
@@ -30,7 +30,7 @@ export function EntryCard({ entry }: { entry: PlanEntry }) {
     <Card>
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge variant="soft">
-          <ShelfIcon /> {item.category ?? wordsOf(shelf).one}
+          <ShelfIcon /> {item.category ?? shelf.title}
         </Badge>
       </div>
       <div className="mt-2 text-xl font-bold leading-tight">{item.title}</div>

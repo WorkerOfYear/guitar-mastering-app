@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blocksOf } from "./library";
-import { addTopic, DEFAULT_SHELVES, defaultTitle, raiseShelf, removeShelf, renameTopic, shelfOf, shelfPatch, shelvesOf, topicOf, updateShelf, wordsOf } from "./shelves";
+import { addTopic, DEFAULT_SHELVES, defaultTitle, raiseShelf, removeShelf, renameTopic, shelfOf, shelfPatch, shelvesOf, topicOf, updateShelf } from "./shelves";
 import type { Item, Shelf } from "@/shared/types";
 
 const item = (p: Partial<Item>): Item => ({ id: "a", type: "technique", title: "A", status: "active", links: [], createdAt: 0, ...p });
@@ -28,11 +28,9 @@ describe("sections", () => {
     expect({ ...warm, ...shelfPatch(warm, by("lick"), shelves) }.category).toBe("Разминка");
   });
 
-  it("names untitled items, with the singular only for the original names", () => {
-    expect(defaultTitle([item({ type: "lick" }), item({ type: "song" })], by("lick"), shelves)).toBe("Лик 2");
+  it("names untitled items after their section", () => {
+    expect(defaultTitle([item({ type: "lick" }), item({ type: "song" })], by("lick"), shelves)).toBe("Лики 2");
     expect(defaultTitle([], jam, shelves)).toBe("Джемы 1");
-    expect(wordsOf(by("lick")).fresh).toEqual(["Новый", "лик"]);
-    expect(wordsOf({ ...by("lick"), title: "Фразы" }).fresh).toEqual(["Новое в", "«Фразы»"]);
   });
 
   it("a new base changes the section's items and keeps them in it", () => {

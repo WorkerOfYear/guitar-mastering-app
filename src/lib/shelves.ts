@@ -33,24 +33,12 @@ export function topicOf(item: Item, shelves: Shelf[]): string | undefined {
   return item.category && shelfOf(item, shelves).topics?.includes(item.category) ? item.category : undefined;
 }
 
-const WORDS: Record<string, { many: string; one: string; lead: string }> = {
-  song: { many: "Произведения", one: "Произведение", lead: "Новое" },
-  technique: { many: "Упражнения", one: "Упражнение", lead: "Новое" },
-  lick: { many: "Лики", one: "Лик", lead: "Новый" },
-  theory: { many: "Уроки", one: "Урок", lead: "Новый" },
-};
-
-/** What one item is called; `fresh` is the new one's heading, its second word the section's. Only known for the original names; a name of the user's own can't be put in the singular. */
-export function wordsOf(shelf: Shelf): { one: string; fresh: [string, string]; remove: string } {
-  const w = WORDS[shelf.id];
-  return w && w.many === shelf.title
-    ? { one: w.one, fresh: [w.lead, w.one.toLowerCase()], remove: w.one.toLowerCase() }
-    : { one: shelf.title, fresh: ["Новое в", `«${shelf.title}»`], remove: "карточку" };
-}
-
-/** A name for an item left untitled: "Упражнение 7", "Лик 2". */
+/**
+ * A name for an item left untitled: "Упражнения 7". A section's name is always shown as the user wrote it, never
+ * put into another form or a phrase: the app can't decline a name it doesn't know.
+ */
 export const defaultTitle = (items: Item[], shelf: Shelf, shelves: Shelf[]) =>
-  `${wordsOf(shelf).one} ${items.filter((i) => shelfOf(i, shelves).id === shelf.id).length + 1}`;
+  `${shelf.title} ${items.filter((i) => shelfOf(i, shelves).id === shelf.id).length + 1}`;
 
 /** The edit that puts an item into another section. Its blocks are written down, so nothing on the card changes. */
 export function shelfPatch(item: Item, to: Shelf, shelves: Shelf[]): Partial<Item> {

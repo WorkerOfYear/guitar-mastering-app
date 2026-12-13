@@ -2,6 +2,12 @@ import { useRef, useState, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
 import { Check, type LucideIcon } from "lucide-react";
 
+export interface PickOption<T extends string> {
+  value: T;
+  title: string;
+  icon?: LucideIcon;
+}
+
 /** A short list to pick one value from; the only child is the button that opens it. */
 export function PickMenu<T extends string>({
   value,
@@ -11,7 +17,7 @@ export function PickMenu<T extends string>({
   children,
 }: {
   value: T;
-  options: { value: T; title: string; icon?: LucideIcon }[];
+  options: PickOption<T>[];
   onPick: (v: T) => void;
   align?: "start" | "end";
   children: ReactNode;

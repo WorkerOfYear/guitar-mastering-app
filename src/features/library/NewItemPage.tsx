@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ChevronDown, LoaderCircle, Plus } from "lucide-react";
 import { Button, Input, Textarea } from "@/components/ui";
-import { PickMenu } from "@/components/ui/PickMenu";
+import { PickMenu, type PickOption } from "@/components/ui/PickMenu";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { DEFAULT_BOARD, TheoryPicker } from "@/components/fretboard/TheoryPicker";
 import { shelfIcon } from "@/components/ui/icons";
@@ -11,7 +11,7 @@ import { BlockPicker, BlockShell, EXERCISE_BLOCKS, PIECE_BLOCKS } from "./blocks
 import { MetronomeBlock } from "./ItemBlocks";
 import { FORM_REPEAT, ScoreFields, VideoField, formBlockTitle, useFormBlocks } from "./newItemParts";
 import { nthOf, videosPatch } from "@/lib/library";
-import { defaultTitle, wordsOf } from "@/lib/shelves";
+import { defaultTitle } from "@/lib/shelves";
 import { saveTabFile } from "@/lib/tabFiles";
 import { fileTitle, songQuery, youtubeTitle } from "@/lib/titles";
 import { choiceOf, theoryView } from "@/music/theoryView";
@@ -31,7 +31,6 @@ export function NewItemPage() {
   const shelf = shelves.find((s) => s.id === kind) ?? shelves.find((s) => s.base === "technique") ?? shelves[0];
   const [topic, setTopic] = useState<string | null>(null);
   const picked = topic && shelf.topics?.includes(topic) ? topic : undefined;
-  const [lead, name] = wordsOf(shelf).fresh;
   const piece = shelf.base === "song";
   const from = piece ? PIECE_BLOCKS : EXERCISE_BLOCKS;
   const [title, setTitle] = useState("");
@@ -73,7 +72,7 @@ export function NewItemPage() {
     return () => ctl.abort();
   }, [video?.youtubeId]);
 
-  // Left untitled: the video's title, the notes file's name, the scale or chord on the neck, else "Упражнение N", "Лик N".
+  // Left untitled: the video's title, the notes file's name, the scale or chord on the neck, else the section's name with a number.
   const suggestion =
     (video && videoTitle) ||
     (has("score") && tabFile && fileTitle(tabFile.name)) ||
@@ -159,41 +158,28 @@ export function NewItemPage() {
 
   return (
     <div className="space-y-4">
-      {/* The heading itself picks the section, and the line under it the topic: usually both are right already. */}
       <PageHeader
-        title={
-          // A long name goes to the second line rather than being cut.
-          <span className="block whitespace-normal pb-1">
-            {lead}{" "}
-            <PickMenu
+        title="Новая карточка"
+        subtitle={
+          // Usually both are right already, so they stay a quiet line.
+          <div className="-mb-2 flex flex-wrap gap-x-4">
+            <PickLine
+              label="Раздел"
               value={shelf.id}
+              shown={shelf.title}
               options={shelves.map((s) => ({ value: s.id, title: s.title, icon: shelfIcon(s.icon) }))}
               onPick={setKind}
-            >
-              <button
-                type="button"
-                aria-label={`Раздел: ${shelf.title}. Изменить`}
-                className="max-w-full rounded-lg text-left text-accent underline decoration-accent/50 decoration-dashed decoration-2 underline-offset-4 outline-none focus-visible:bg-accent/12"
-              >
-                {name}
-                <ChevronDown className="ml-0.5 inline size-5 opacity-70" />
-              </button>
-            </PickMenu>
-          </span>
-        }
-        subtitle={
-          !!shelf.topics?.length && (
-            <PickMenu value={picked ?? ""} options={[...shelf.topics, ""].map((t) => ({ value: t, title: t || "Без темы" }))} onPick={(t) => setTopic(t || null)}>
-              <button
-                type="button"
-                aria-label={`Тема: ${picked ?? "без темы"}. Изменить`}
-                className="-mb-2 flex h-9 items-center gap-1 rounded-lg outline-none focus-visible:bg-accent/12"
-              >
-                Тема: <span className={picked && "font-medium text-accent"}>{picked ?? "не выбрана"}</span>
-                <ChevronDown className="size-3.5 opacity-70" />
-              </button>
-            </PickMenu>
-          )
+            />
+            {!!shelf.topics?.length && (
+              <PickLine
+                label="Тема"
+                value={picked ?? ""}
+                shown={picked}
+                options={[...shelf.topics, ""].map((t) => ({ value: t, title: t || "Без темы" }))}
+                onPick={(t) => setTopic(t || null)}
+              />
+            )}
+          </div>
         }
       />
       <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={suggestion} aria-label="Название" />
@@ -208,5 +194,23 @@ export function NewItemPage() {
         {busy ? <LoaderCircle className="animate-spin" /> : <Plus />} Создать
       </Button>
     </div>
+  );
+}
+
+/** "Раздел: Лики ▾": a word in the line under the heading that opens a list. */
+function PickLine({ label, value, shown, options, onPick }: { label: string; value: string; shown?: string; options: PickOption<string>[]; onPick: (v: string) => void }) {
+  return (
+    <PickMenu value={value} options={options} onPick={onPick}>
+      <button
+        type="button"
+        aria-label={`${label}: ${shown ?? "не выбрано"}. Изменить`}
+        className="flex min-h-9 max-w-full items-center gap-1 rounded-lg text-left outline-none focus-visible:bg-accent/12"
+      >
+        <span className="min-w-0 truncate">
+          {label}: <span className={shown && "font-medium text-accent"}>{shown ?? "не выбрана"}</span>
+        </span>
+        <ChevronDown className="size-3.5 shrink-0 opacity-70" />
+      </button>
+    </PickMenu>
   );
 }
