@@ -1,23 +1,25 @@
 import { useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { CalendarDays, ChevronRight, Database, Download, Guitar, Moon, Palette, Server, Sun, Upload, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChevronRight, Database, Download, Guitar, Library, Moon, Palette, Server, Sun, Upload, type LucideIcon } from "lucide-react";
 import { Button, Card, NumberField, Segmented, Toggle } from "@/components/ui";
 import { BLOCK_ICON } from "@/components/ui/icons";
 import { haptic } from "@/app/telegram";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { localDate } from "@/lib/date";
-import { exportData, useData, type DataState } from "@/store/data";
+import { exportData, useData, useShelves, type DataState } from "@/store/data";
 import { useSettings } from "@/store/settings";
 import { BLOCK_META, type BlockKind } from "@/shared/types";
+import { LibrarySettings } from "./LibrarySettings";
 import { SyncCard } from "./SyncCard";
 
-type SectionId = "practice" | "look" | "fretboard" | "server" | "backup";
+type SectionId = "practice" | "library" | "look" | "fretboard" | "server" | "backup";
 
 /** The settings' categories: a list on phones (each opens its own screen), a menu on the left on wide screens. */
 const SECTIONS: { id: SectionId; title: string; icon: LucideIcon }[] = [
   { id: "practice", title: "Занятие", icon: CalendarDays },
+  { id: "library", title: "Библиотека", icon: Library },
   { id: "look", title: "Оформление", icon: Palette },
   { id: "fretboard", title: "Гриф", icon: Guitar },
   { id: "server", title: "Сервер и Telegram", icon: Server },
@@ -31,6 +33,7 @@ const DAY_LABELS = ["ВС", "ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ"];
 export function SettingsPage() {
   const { fretboard, setFretboard, theme, setTheme } = useSettings();
   const { practice, setPractice, replaceAll } = useData();
+  const shelves = useShelves();
   const file = useRef<HTMLInputElement>(null);
 
   const download = () => {
@@ -62,11 +65,13 @@ export function SettingsPage() {
   const minutes = Object.values(practice.blocks).reduce((a, b) => a + b, 0);
   const summary: Partial<Record<SectionId, string>> = {
     practice: `${minutes} мин · ${practice.days.map((d) => DAY_LABELS[d]).join(" ")}`,
+    library: shelves.map((s) => s.title).join(" · "),
     look: THEME_LABEL[theme as keyof typeof THEME_LABEL],
     fretboard: `${fretboard.frets} ладов${fretboard.leftHanded ? " · для левши" : ""}`,
     backup: "в файл и из файла",
   };
   const bodies: Record<SectionId, ReactNode> = {
+    library: <LibrarySettings />,
     practice: (
       <Card className="space-y-3">
         <div className="grid grid-cols-2 gap-2">

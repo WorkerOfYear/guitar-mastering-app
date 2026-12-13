@@ -3,15 +3,17 @@ import { useNavigate, useParams } from "react-router-dom";
 import { DropdownMenu } from "radix-ui";
 import { Check, ChevronDown, Pencil, SearchX, Trash2, type LucideIcon } from "lucide-react";
 import { Badge, Button, Card, Input, Toggle } from "@/components/ui";
-import { TYPE_ICON } from "@/components/ui/icons";
-import { isExercise, isMastered, KINDS, kindOf, kindPatch, masteredPatch, TOPICS, topicOf } from "@/lib/library";
+import { shelfIcon } from "@/components/ui/icons";
+import { isExercise, isMastered, masteredPatch } from "@/lib/library";
+import { shelfOf, shelfPatch, topicOf, wordsOf } from "@/lib/shelves";
 import { ItemBlocks } from "./ItemBlocks";
-import { useData } from "@/store/data";
+import { useData, useShelves } from "@/store/data";
 
 export function ItemPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const data = useData();
+  const shelves = useShelves();
   const item = data.items.find((i) => i.id === id);
   const [editTitle, setEditTitle] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -23,7 +25,9 @@ export function ItemPage() {
       </div>
     );
   const exercise = isExercise(item);
-  const kind = kindOf(item.type);
+  const shelf = shelfOf(item, shelves);
+  const words = wordsOf(shelf);
+  const topic = topicOf(item, shelves);
 
   const update = (patch: Parameters<typeof data.updateItem>[1]) => data.updateItem(item.id, patch);
 
@@ -31,19 +35,19 @@ export function ItemPage() {
     <div className="space-y-3 pt-2">
       <div className="flex flex-wrap gap-1.5">
         <PickBadge
-          label="Вид"
-          icon={TYPE_ICON[item.type]}
-          value={item.type}
-          title={kind.title}
-          options={KINDS.map((k) => ({ value: k.type, title: k.title, icon: TYPE_ICON[k.type] }))}
-          onPick={(type) => update(kindPatch(item, type))}
+          label="Раздел"
+          icon={shelfIcon(shelf.icon)}
+          value={shelf.id}
+          title={words.one}
+          options={shelves.map((s) => ({ value: s.id, title: wordsOf(s).one, icon: shelfIcon(s.icon) }))}
+          onPick={(to) => update(shelfPatch(item, shelves.find((s) => s.id === to)!, shelves))}
         />
-        {item.type === "theory" ? (
+        {shelf.topics?.length ? (
           <PickBadge
             label="Тема"
-            value={topicOf(item) ?? ""}
-            title={topicOf(item) ?? "Без темы"}
-            options={[...TOPICS, ""].map((t) => ({ value: t, title: t || "Без темы" }))}
+            value={topic ?? ""}
+            title={topic ?? "Без темы"}
+            options={[...shelf.topics, ""].map((t) => ({ value: t, title: t || "Без темы" }))}
             onPick={(t) => update({ category: t || undefined })}
           />
         ) : (
@@ -75,7 +79,7 @@ export function ItemPage() {
       {/* Only pieces get the "learned" mark; the rest is practised, not finished. */}
       {!exercise && (
         <Card className="py-1">
-          <Toggle label="Произведение разобрано" checked={isMastered(item)} onChange={(on) => update(masteredPatch(item, on))} />
+          <Toggle label={words.one === "Произведение" ? "Произведение разобрано" : "Разобрано"} checked={isMastered(item)} onChange={(on) => update(masteredPatch(item, on))} />
         </Card>
       )}
 
@@ -97,7 +101,7 @@ export function ItemPage() {
         </div>
       ) : (
         <Button variant="destructive-ghost" onClick={() => setConfirmDelete(true)} className="w-full">
-          <Trash2 className="size-4" /> Удалить {kind.title.toLowerCase()}
+          <Trash2 className="size-4" /> Удалить {words.remove}
         </Button>
       )}
     </div>

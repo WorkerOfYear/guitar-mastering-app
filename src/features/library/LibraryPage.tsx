@@ -2,18 +2,19 @@ import { Link, useSearchParams } from "react-router-dom";
 import { m } from "motion/react";
 import { Check, ChevronRight, Inbox, Pin, Plus } from "lucide-react";
 import { Button, Card, Chip, Progress } from "@/components/ui";
-import { TYPE_ICON, IconTile } from "@/components/ui/icons";
+import { IconTile, shelfIcon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { cleanBpm, targetBpm } from "@/lib/progress";
 import { localDate } from "@/lib/date";
-import { blocksOf, isMastered, KINDS, TOPICS, topicOf } from "@/lib/library";
+import { blocksOf, isMastered } from "@/lib/library";
+import { shelfOf, topicOf } from "@/lib/shelves";
 import { BLOCK_META } from "./blocks";
 import { KindFilter, type Kind } from "./KindFilter";
-import { useData } from "@/store/data";
+import { useData, useShelves } from "@/store/data";
 import type { Item } from "@/shared/types";
 
-/** Under the title: a lesson's topic and what the item is made of ("Видео · Гриф · Метроном"). */
-const subtitle = (item: Item, topic = true) => [topic && topicOf(item), ...new Set(blocksOf(item).map((b) => BLOCK_META[b].title))].filter(Boolean).join(" · ");
+/** Under the title: the topic and what the item is made of ("Видео · Гриф · Метроном"). */
+const subtitle = (item: Item, topic?: string) => [topic, ...new Set(blocksOf(item).map((b) => BLOCK_META[b].title))].filter(Boolean).join(" · ");
 
 type Filter = "all" | "open" | "done";
 const FILTERS: { value: Filter; label: string }[] = [
@@ -23,15 +24,17 @@ const FILTERS: { value: Filter; label: string }[] = [
 ];
 
 /**
- * One list of everything, narrowed by kind. Pieces carry the user's own "Разобрано" mark and can be filtered by it;
- * lessons come grouped by topic.
+ * One list of everything, narrowed by section. Pieces carry the user's own "Разобрано" mark and can be filtered by it;
+ * a section with topics comes grouped by them.
  */
 export function LibraryPage() {
   const { items: all, log } = useData();
   const today = localDate();
   const [params, setParams] = useSearchParams();
-  const kind: Kind = KINDS.find((k) => k.type === params.get("kind"))?.type ?? "all";
-  const pieces = kind === "song";
+  const shelves = useShelves();
+  const open = shelves.find((s) => s.id === params.get("kind"));
+  const kind: Kind = open?.id ?? "all";
+  const pieces = open?.base === "song";
   // Only pieces are marked learned and filtered by it.
   const filter = (pieces && ["open", "done"].includes(params.get("show") ?? "") ? params.get("show") : "all") as Filter;
   const setQuery = (patch: Record<string, string | null>) =>
@@ -45,11 +48,11 @@ export function LibraryPage() {
     );
 
   const live = all.filter((i) => i.status !== "archived" && !i.warmup);
-  const shelf = live.filter((i) => kind === "all" || i.type === kind);
+  const shelf = live.filter((i) => kind === "all" || shelfOf(i, shelves).id === kind);
   const doneCount = shelf.filter(isMastered).length;
   const items = shelf.filter((i) => (filter === "all" ? true : filter === "done" ? isMastered(i) : !isMastered(i)));
 
-  // Small and quiet; the form starts with the kind being looked at.
+  // Small and quiet; the form starts with the section being looked at.
   const addButton = (
     <Button asChild variant="secondary" size="sm" className="h-9 gap-1 px-3 hover:bg-accent/15 hover:text-accent">
       <Link to={kind === "all" ? "/library/new" : `/library/new?kind=${kind}`}>
@@ -57,16 +60,15 @@ export function LibraryPage() {
       </Link>
     </Button>
   );
-  // Lessons are looked up by what they are about.
   const groups: { title?: string; items: Item[] }[] =
-    kind === "theory" && items.some(topicOf)
-      ? [...TOPICS, undefined].map((t) => ({ title: t ?? "Без темы", items: items.filter((i) => topicOf(i) === t) })).filter((g) => g.items.length)
+    open?.topics?.length && items.some((i) => topicOf(i, shelves))
+      ? [...open.topics, undefined].map((t) => ({ title: t ?? "Без темы", items: items.filter((i) => topicOf(i, shelves) === t) })).filter((g) => g.items.length)
       : [{ items }];
 
   return (
     <div className="space-y-3">
       <PageHeader title="Библиотека" action={addButton} />
-      <KindFilter items={live} value={kind} onChange={(v) => setQuery({ kind: v === "all" ? null : v, show: null })} />
+      <KindFilter library items={live} value={kind} onChange={(v) => setQuery({ kind: v === "all" ? null : v, show: null })} />
       {pieces && shelf.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex gap-2">
@@ -93,6 +95,7 @@ export function LibraryPage() {
           {g.items.map((item, i) => {
             // Tempo progress is for later; for now only pieces show it.
             const piece = item.type === "song";
+            const sub = subtitle(item, g.title ? undefined : topicOf(item, shelves));
             const clean = piece ? cleanBpm(log, { itemId: item.id }, today) : null;
             const target = piece ? targetBpm(item) : null;
             const mastered = piece && isMastered(item);
@@ -100,13 +103,13 @@ export function LibraryPage() {
               <m.div key={item.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 10) * 0.03 }}>
                 <Link to={`/library/${item.id}`} className="block">
                   <Card className="flex items-center gap-3 p-3 transition-transform active:scale-[0.99]">
-                    <IconTile icon={TYPE_ICON[item.type]} />
+                    <IconTile icon={shelfIcon(shelfOf(item, shelves).icon)} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1 truncate font-semibold">
                         {item.pinned && <Pin className="size-3.5 shrink-0 text-accent" />}
                         <span className="truncate">{item.title}</span>
                       </div>
-                      {subtitle(item, !g.title) && <div className="truncate text-xs text-muted">{subtitle(item, !g.title)}</div>}
+                      {sub && <div className="truncate text-xs text-muted">{sub}</div>}
                       {target ? <Progress className="mt-2 h-1.5" value={((clean ?? 0) / target) * 100} /> : null}
                     </div>
                     {target ? (

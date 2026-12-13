@@ -3,8 +3,9 @@ import { persist } from "zustand/middleware";
 import { STARTER_LIBRARY } from "@/data/library";
 import { splitScoreId, withScorePatch } from "@/lib/library";
 import { entryKey } from "@/lib/progress";
+import { shelvesOf, type Library } from "@/lib/shelves";
 import { withPlans } from "./plans";
-import type { BlockKind, Item, ItemStatus, PlanEntry, PlanTemplate, SavedPlan, Section, SessionLog, TempoEntry } from "@/shared/types";
+import type { BlockKind, Item, ItemStatus, PlanEntry, PlanTemplate, SavedPlan, Section, SessionLog, Shelf, TempoEntry } from "@/shared/types";
 
 export interface PracticeSettings {
   blocks: Record<BlockKind, number>; // minutes
@@ -39,6 +40,9 @@ export interface DataState {
   planId?: string | null;
   /** When plans or the choice last changed (named after the single plan there used to be) */
   templateUpdatedAt?: number;
+  /** The library's sections, once the user has changed them; read with useShelves() */
+  shelves?: Shelf[];
+  shelvesUpdatedAt?: number;
   /** The single plan of older versions and backups; turned into `plans` by withPlans */
   template?: PlanTemplate;
 }
@@ -56,6 +60,8 @@ interface DataActions {
   addSession: (session: SessionLog) => void;
   pushRecentKey: (key: string) => void;
   setPractice: (patch: Partial<PracticeSettings>) => void;
+  /** Changes the library's sections, and the items along with them (see lib/shelves.ts). */
+  editLibrary: (fn: (lib: Library) => Library) => void;
   /** Adds an empty plan and returns its id. */
   addPlan: (name: string) => string;
   updatePlan: (id: string, patch: Partial<Omit<SavedPlan, "id">>) => void;
@@ -122,6 +128,13 @@ export const useData = create<DataState & DataActions>()(
       addSession: (session) => set((s) => ({ sessions: [...s.sessions.filter((x) => x.id !== session.id), session] })),
       pushRecentKey: (key) => set((s) => ({ recentKeys: [...s.recentKeys, key].slice(-6) })),
       setPractice: (patch) => set((s) => ({ practice: { ...s.practice, ...patch }, practiceUpdatedAt: Date.now() })),
+      editLibrary: (fn) =>
+        set((s) => {
+          const now = Date.now();
+          const next = fn({ shelves: shelvesOf(s), items: s.items });
+          const before = new Set(s.items);
+          return { shelves: next.shelves, shelvesUpdatedAt: now, items: next.items.map((i) => (before.has(i) ? i : { ...i, updatedAt: now })) };
+        }),
       addPlan: (name) => {
         const id = uid("plan");
         set((s) => ({ plans: [...(s.plans ?? []), { id, name, warmup: [], new: [], review: [] }], templateUpdatedAt: Date.now() }));
@@ -132,7 +145,7 @@ export const useData = create<DataState & DataActions>()(
       removePlan: (id) =>
         set((s) => ({ plans: (s.plans ?? []).filter((p) => p.id !== id), planId: s.planId === id ? null : s.planId, templateUpdatedAt: Date.now() })),
       choosePlan: (id) => set(() => ({ planId: id, templateUpdatedAt: Date.now() })),
-      replaceAll: (data) => set(() => ({ ...initial(), template: undefined, ...withPlans(data) })),
+      replaceAll: (data) => set(() => ({ ...initial(), template: undefined, shelves: undefined, shelvesUpdatedAt: undefined, ...withPlans(data) })),
     }),
     {
       name: "guitar:data",
@@ -147,6 +160,9 @@ export const useData = create<DataState & DataActions>()(
   ),
 );
 
+/** The library's sections, the original ones until the user changes them. */
+export const useShelves = () => useData(shelvesOf);
+
 /**
  * Removes the old built-in starter items, edited or not, and marks them deleted so a sync with
  * another device or the server doesn't bring them back. The user's own items stay.
@@ -160,6 +176,7 @@ export function dropStarter(items: Item[], deleted: Record<string, number>, now 
 
 /** Plain data for backups and (later) sync. */
 export const exportData = (): DataState => {
-  const { items, log, sessions, lastPlayed, recentKeys, practice, practiceUpdatedAt, deleted, plans, planId, templateUpdatedAt } = useData.getState();
-  return { items, log, sessions, lastPlayed, recentKeys, practice, practiceUpdatedAt, deleted, plans, planId, templateUpdatedAt };
+  const { items, log, sessions, lastPlayed, recentKeys, practice, practiceUpdatedAt, deleted, plans, planId, templateUpdatedAt, shelves, shelvesUpdatedAt } =
+    useData.getState();
+  return { items, log, sessions, lastPlayed, recentKeys, practice, practiceUpdatedAt, deleted, plans, planId, templateUpdatedAt, shelves, shelvesUpdatedAt };
 };

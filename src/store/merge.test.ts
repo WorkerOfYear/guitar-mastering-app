@@ -89,4 +89,15 @@ describe("dropStarter", () => {
     const merged = mergeData({ ...base(), items, deleted }, { ...base(), items: [edited, ...STARTER_LIBRARY.slice(1)] });
     expect(merged.items).toEqual([mine]);
   });
+  it("keeps the library sections changed last", () => {
+    const one = [{ id: "a", title: "Джемы", icon: "guitar", base: "theory" as const }];
+    const two = [{ id: "a", title: "Импровизация", icon: "guitar", base: "theory" as const }];
+    const a = { ...base(), shelves: one, shelvesUpdatedAt: 10 };
+    const b = { ...base(), shelves: two, shelvesUpdatedAt: 20 };
+    expect(mergeData(a, b).shelves).toEqual(two);
+    expect(mergeData(b, a).shelves).toEqual(two);
+    // A device that never touched them doesn't reset them.
+    expect(mergeData(base(), a).shelves).toEqual(one);
+    expect(mergeData(a, base()).shelvesUpdatedAt).toBe(10);
+  });
 });

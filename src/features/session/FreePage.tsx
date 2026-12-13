@@ -4,7 +4,7 @@ import { Check, ListMusic, Pause, Play, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button, Chip, IconButton, Input, ScrollRow } from "@/components/ui";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
-import { TYPE_ICON } from "@/components/ui/icons";
+import { shelfIcon } from "@/components/ui/icons";
 import { SessionMetronome } from "@/components/metronome/MetronomePanel";
 import type { PlayerControl } from "@/components/tab/TabPlayer";
 import { stopMetronome } from "@/audio/metronome";
@@ -14,7 +14,8 @@ import { formatClock, useNow, useWakeLock } from "@/lib/hooks";
 import { localDate } from "@/lib/date";
 import { entryKey, findSection, startingBpm } from "@/lib/progress";
 import { KindFilter, type Kind } from "@/features/library/KindFilter";
-import { useData } from "@/store/data";
+import { shelfOf } from "@/lib/shelves";
+import { useData, useShelves } from "@/store/data";
 import { totalSeconds, useFree } from "@/store/free";
 import { useMetronome } from "@/store/metronome";
 import type { Item, PlanEntry } from "@/shared/types";
@@ -199,12 +200,13 @@ export function FreePage() {
 /** The whole library (warm-ups included), split like the library itself, with a search. */
 function Picker({ onPick, current }: { onPick: (e: PlanEntry) => void; current?: string }) {
   const { items } = useData();
+  const shelves = useShelves();
   const [tab, setTab] = useState<Kind>("all");
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const live = items.filter((i) => i.status !== "archived");
   const shown = live
-    .filter((i) => (q ? i.title.toLowerCase().includes(q) : tab === "all" || i.type === tab))
+    .filter((i) => (q ? i.title.toLowerCase().includes(q) : tab === "all" || shelfOf(i, shelves).id === tab))
     .sort((a, b) => a.title.localeCompare(b.title, "ru"));
   return (
     <div className="space-y-3">
@@ -227,7 +229,7 @@ function Picker({ onPick, current }: { onPick: (e: PlanEntry) => void; current?:
 }
 
 function PickerRow({ item, current, onPick }: { item: Item; current: boolean; onPick: () => void }) {
-  const Icon = TYPE_ICON[item.type];
+  const Icon = shelfIcon(shelfOf(item, useShelves()).icon);
   return (
     <li>
       <button

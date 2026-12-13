@@ -47,6 +47,7 @@ export function mergeData(local: DataState, remote: DataState | null | undefined
   const remoteNewer = (remote.practiceUpdatedAt ?? 0) > (local.practiceUpdatedAt ?? 0);
   const remoteTemplate = (remote.templateUpdatedAt ?? 0) > (local.templateUpdatedAt ?? 0);
   const plans = remoteTemplate ? remote : local;
+  const shelves = (remote.shelvesUpdatedAt ?? 0) > (local.shelvesUpdatedAt ?? 0) ? remote : local;
   return {
     items: mergedItems,
     log: [...log.values()].sort((a, b) => a.at - b.at),
@@ -57,6 +58,7 @@ export function mergeData(local: DataState, remote: DataState | null | undefined
     practiceUpdatedAt: Math.max(local.practiceUpdatedAt ?? 0, remote.practiceUpdatedAt ?? 0) || undefined,
     deleted,
     ...(plans.plans ? { plans: plans.plans, planId: plans.planId ?? null, templateUpdatedAt: Math.max(local.templateUpdatedAt ?? 0, remote.templateUpdatedAt ?? 0) } : {}),
+    ...(shelves.shelves ? { shelves: shelves.shelves, shelvesUpdatedAt: shelves.shelvesUpdatedAt } : {}),
   };
 }
 

@@ -5,28 +5,31 @@ import { LoaderCircle, Plus } from "lucide-react";
 import { Button, Chip, Input, Textarea } from "@/components/ui";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { DEFAULT_BOARD, TheoryPicker } from "@/components/fretboard/TheoryPicker";
-import { TYPE_ICON } from "@/components/ui/icons";
+import { shelfIcon } from "@/components/ui/icons";
 import { BlockPicker, BlockShell, EXERCISE_BLOCKS, PIECE_BLOCKS } from "./blocks";
 import { MetronomeBlock } from "./ItemBlocks";
 import { FORM_REPEAT, ScoreFields, VideoField, formBlockTitle, useFormBlocks } from "./newItemParts";
-import { defaultTitle, KINDS, kindOf, nthOf, TOPICS, videosPatch } from "@/lib/library";
+import { nthOf, videosPatch } from "@/lib/library";
+import { defaultTitle, wordsOf } from "@/lib/shelves";
 import { saveTabFile } from "@/lib/tabFiles";
 import { fileTitle, songQuery, youtubeTitle } from "@/lib/titles";
 import { choiceOf, theoryView } from "@/music/theoryView";
-import { useData } from "@/store/data";
-import type { BlockId, Item, ItemType, TheoryLink } from "@/shared/types";
+import { useData, useShelves } from "@/store/data";
+import type { BlockId, Item, TheoryLink } from "@/shared/types";
 
 /**
- * A new item of any kind, put together from blocks; each one is set up right here, or later on its card.
- * The kind can be switched at any time: what is filled in stays.
+ * A new item for any section, put together from blocks; each one is set up right here, or later on its card.
+ * The section can be switched at any time: what is filled in stays.
  */
 export function NewItemPage() {
   const { items, addItem, updateItem } = useData();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const [kind, setKind] = useState<ItemType>(KINDS.find((k) => k.type === params.get("kind"))?.type ?? "technique");
+  const shelves = useShelves();
+  const [kind, setKind] = useState(params.get("kind"));
+  const shelf = shelves.find((s) => s.id === kind) ?? shelves.find((s) => s.base === "technique") ?? shelves[0];
   const [topic, setTopic] = useState<string | null>(null);
-  const piece = kind === "song";
+  const piece = shelf.base === "song";
   const from = piece ? PIECE_BLOCKS : EXERCISE_BLOCKS;
   const [title, setTitle] = useState("");
   const [videoTitle, setVideoTitle] = useState<string | null>(null);
@@ -59,7 +62,7 @@ export function NewItemPage() {
     (video && videoTitle) ||
     (has("score") && tabFile && fileTitle(tabFile.name)) ||
     (has("board") && !piece && theoryView(choiceOf(board)).title) ||
-    defaultTitle(items, kind);
+    defaultTitle(items, shelf, shelves);
   const finalTitle = title.trim() || suggestion;
   // A piece's video says who plays what; otherwise search by the title.
   const query = piece && video && videoTitle ? songQuery(videoTitle) : finalTitle;
@@ -76,12 +79,13 @@ export function NewItemPage() {
       };
       const id = addItem({
         title: finalTitle,
-        type: kind,
+        type: shelf.base,
+        shelf: shelf.id,
         // No queue/active choice: what gets played is set in the plan builder.
         status: "active",
         blocks: form.finalBlocks().filter((b) => from.includes(b)),
         ...(piece ? { sections: [] } : {}),
-        ...(kind === "theory" && topic ? { category: topic } : {}),
+        ...(topic && shelf.topics?.includes(topic) ? { category: topic } : {}),
         links: videoLinks.links,
         ...fields,
       });
@@ -139,22 +143,22 @@ export function NewItemPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={kindOf(kind).fresh} />
-      <div role="group" aria-label="Вид" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-        {KINDS.map((k) => {
-          const Icon = TYPE_ICON[k.type];
+      <PageHeader title={wordsOf(shelf).fresh} />
+      <div role="group" aria-label="Раздел" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        {shelves.map((s) => {
+          const Icon = shelfIcon(s.icon);
           return (
-            <Chip key={k.type} active={kind === k.type} onClick={() => setKind(k.type)} className="px-3">
-              <Icon /> {k.title}
+            <Chip key={s.id} active={s.id === shelf.id} onClick={() => setKind(s.id)} className="px-3">
+              <Icon /> {wordsOf(s).one}
             </Chip>
           );
         })}
       </div>
       <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={suggestion} aria-label="Название" />
-      {kind === "theory" && (
-        <div role="group" aria-label="Тема урока" className="flex flex-wrap items-center gap-1.5">
+      {!!shelf.topics?.length && (
+        <div role="group" aria-label="Тема" className="flex flex-wrap items-center gap-1.5">
           <span className="px-1 text-sm text-muted">Тема</span>
-          {TOPICS.map((t) => (
+          {shelf.topics.map((t) => (
             <Chip key={t} active={topic === t} onClick={() => setTopic(topic === t ? null : t)} className="px-3 py-1.5 text-xs">
               {t}
             </Chip>

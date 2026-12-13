@@ -1,18 +1,20 @@
 import { useNavigate } from "react-router-dom";
 import { ExternalLink, FileUp } from "lucide-react";
 import { Badge, Button, Card, Progress, Stat } from "@/components/ui";
-import { TYPE_ICON } from "@/components/ui/icons";
+import { shelfIcon } from "@/components/ui/icons";
 import { cleanBpm, findSection, lastEntry, targetBpm } from "@/lib/progress";
 import { shownText } from "@/lib/library";
 import { localDate } from "@/lib/date";
-import { useData } from "@/store/data";
-import { TYPE_META, type PlanEntry } from "@/shared/types";
+import { shelfOf, wordsOf } from "@/lib/shelves";
+import { useData, useShelves } from "@/store/data";
+import type { PlanEntry } from "@/shared/types";
 
 const RESULT_LABEL = { clean: "чисто", errors: "с ошибками", fail: "не получилось" } as const;
 
 /** What to play: description, tempo history and links. The neck is shown by the session itself. */
 export function EntryCard({ entry }: { entry: PlanEntry }) {
   const { items, log } = useData();
+  const shelves = useShelves();
   const navigate = useNavigate();
   const item = items.find((i) => i.id === entry.itemId);
   if (!item) return <Card>Элемент удалён из библиотеки</Card>;
@@ -20,14 +22,15 @@ export function EntryCard({ entry }: { entry: PlanEntry }) {
   const clean = cleanBpm(log, entry, localDate());
   const last = lastEntry(log, entry);
   const target = targetBpm(item, entry.sectionId);
-  const TypeIcon = TYPE_ICON[item.type];
+  const shelf = shelfOf(item, shelves);
+  const ShelfIcon = shelfIcon(shelf.icon);
   const text = shownText(item);
 
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge variant="soft">
-          <TypeIcon /> {item.category ?? TYPE_META[item.type].title}
+          <ShelfIcon /> {item.category ?? wordsOf(shelf).one}
         </Badge>
       </div>
       <div className="mt-2 text-xl font-bold leading-tight">{item.title}</div>

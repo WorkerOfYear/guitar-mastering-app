@@ -21,6 +21,13 @@ describe("buildPlan", () => {
     expect(ids(buildPlan({ ...base, items: [make("ex1", "technique")] }, () => 0)).slice(0, 2)).toEqual([["ex1"], ["ex1"]]);
   });
 
+  it("warms up with a card whose topic is «Разминка»", () => {
+    const make = (id: string, category?: string) => ({ id, title: id, type: "technique", status: "active", links: [], category }) as unknown as Item;
+    const plan = buildPlan({ ...base, items: [make("a"), make("w", "Разминка"), make("b")] }, () => 0);
+    expect(plan[0].entries).toEqual([{ itemId: "w" }]);
+    expect(plan.slice(1).flatMap((b) => b.entries).some((e) => e.itemId === "w")).toBe(false);
+  });
+
   it("repeats licks and leaves lessons to the user", () => {
     const make = (id: string, type: string) => ({ id, title: id, type, status: "active", links: [] }) as unknown as Item;
     const items = [make("ex", "technique"), make("song", "song"), make("lick", "lick"), make("lesson", "theory")];

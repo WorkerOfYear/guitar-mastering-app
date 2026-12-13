@@ -72,8 +72,9 @@ export function buildPlan(input: PlanInput, rnd = Math.random): PlanBlock[] {
   let warmup: PlanEntry[] = warmupItems.map((i) => ({ itemId: i.id }));
   if (!warmup.length) {
     // Nothing is marked as a warm-up (the app's own items never are): warm up with one exercise, not a song or a lick.
-    const pick = study
-      .filter((i) => i.type === "technique" && i.status !== "queue")
+    // Cards the user gave the topic "Разминка" come first.
+    const own = live.filter((i) => i.warmup === undefined && i.category === WARMUP_CATEGORY && i.status !== "queue");
+    const pick = (own.length ? own : study.filter((i) => i.type === "technique" && i.status !== "queue"))
       .map((i): PlanEntry => ({ itemId: i.id }))
       .sort(order)[0];
     if (pick) {

@@ -3,13 +3,14 @@ import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { ArrowDown, ArrowUp, Check, ChevronRight, ListChecks, Plus, Trash2, X } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
-import { BLOCK_ICON, IconTile, TYPE_ICON } from "@/components/ui/icons";
+import { BLOCK_ICON, IconTile, shelfIcon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { KindFilter, type Kind } from "@/features/library/KindFilter";
 import { templateSize } from "@/features/session/plan";
 import { entryKey, unitTitle } from "@/lib/progress";
 import { cn } from "@/lib/utils";
-import { useData } from "@/store/data";
+import { shelfOf } from "@/lib/shelves";
+import { useData, useShelves } from "@/store/data";
 import { BLOCK_META, type PlanEntry, type TemplateBlock } from "@/shared/types";
 
 const BLOCKS: TemplateBlock[] = ["warmup", "new", "review"];
@@ -50,6 +51,7 @@ export function PlanBuilderPage() {
 
 /** One hand-made plan: which library items each block plays, in order. */
 export function PlanEditorPage() {
+  const shelves = useShelves();
   const { id = "" } = useParams();
   const { items, practice, plans = [], updatePlan, removePlan } = useData();
   const navigate = useNavigate();
@@ -93,7 +95,7 @@ export function PlanEditorPage() {
             <ul className="mt-3 space-y-1.5">
               {entries.map((e, i) => {
                 const item = items.find((x) => x.id === e.itemId);
-                const Icon = item ? TYPE_ICON[item.type] : X;
+                const Icon = item ? shelfIcon(shelfOf(item, shelves).icon) : X;
                 return (
                   <li key={entryKey(e)} className="flex items-center gap-1 rounded-2xl bg-surface-2/60 py-1 pl-3 pr-1">
                     <Icon className="size-4 shrink-0 text-accent" />
@@ -172,6 +174,7 @@ export function PlanEditorPage() {
 /** Library list to pick from; songs also offer their sections. Stays open to add several. */
 function Picker({ block, chosen, onAdd, onDone }: { block: TemplateBlock; chosen: PlanEntry[]; onAdd: (e: PlanEntry) => void; onDone: () => void }) {
   const items = useData((s) => s.items).filter((i) => i.status !== "archived");
+  const shelves = useShelves();
   const [kind, setKind] = useState<Kind>("all");
   const taken = new Set(chosen.map(entryKey));
   const Row = ({ entry, title, sub, icon: Icon, nested }: { entry: PlanEntry; title: string; sub?: string; icon?: typeof Plus; nested?: boolean }) => {
@@ -213,9 +216,9 @@ function Picker({ block, chosen, onAdd, onDone }: { block: TemplateBlock; chosen
             </Button>
           </div>
         ) : (
-          items.filter((i) => kind === "all" || i.type === kind).map((item) => (
+          items.filter((i) => kind === "all" || shelfOf(i, shelves).id === kind).map((item) => (
             <div key={item.id}>
-              <Row entry={{ itemId: item.id }} title={item.title} sub={item.sections?.length ? "вся песня" : undefined} icon={TYPE_ICON[item.type]} />
+              <Row entry={{ itemId: item.id }} title={item.title} sub={item.sections?.length ? "вся песня" : undefined} icon={shelfIcon(shelfOf(item, shelves).icon)} />
               {item.sections?.map((s) => (
                 <Row key={s.id} entry={{ itemId: item.id, sectionId: s.id }} title={s.title} nested />
               ))}

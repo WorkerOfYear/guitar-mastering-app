@@ -46,9 +46,24 @@ export interface TheoryLink {
 /** Building blocks of an exercise or a piece, in the order they appear on its card (and open in a session). */
 export type BlockId = "video" | "audio" | "score" | "board" | "metronome" | "notes" | "recorder";
 
+/** A section of the library, set up by the user in the settings (see lib/shelves.ts). */
+export interface Shelf {
+  id: string;
+  title: string;
+  /** One of SHELF_ICONS */
+  icon: string;
+  /** How its items are built and planned */
+  base: ItemType;
+  /** What its items can be about, kept in their `category` */
+  topics?: string[];
+}
+
 export interface Item {
   id: string;
+  /** Always the base of the item's section */
   type: ItemType;
+  /** The section's id; without it, the original section of that type */
+  shelf?: string;
   title: string;
   description?: string;
   category?: string;
@@ -159,13 +174,6 @@ export const BLOCK_META: Record<BlockKind, { icon: string; title: string; hint: 
   new: { icon: "🧩", title: "Разбор нового", hint: "Техника, кусок песни, лик или теория" },
   review: { icon: "🔁", title: "Повторение", hint: "То, что дольше всего не играл" },
   improv: { icon: "🎶", title: "Импровизация", hint: "Тональность, ступени и лады под них" },
-};
-
-export const TYPE_META: Record<ItemType, { icon: string; title: string }> = {
-  technique: { icon: "⚡", title: "Упражнение" },
-  song: { icon: "🎵", title: "Произведение" },
-  lick: { icon: "〰️", title: "Лик" },
-  theory: { icon: "🎼", title: "Урок" },
 };
 
 export const STATUS_META: Record<ItemStatus, { title: string }> = {
