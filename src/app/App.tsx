@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, type ComponentType } from "react";
+import { Suspense, lazy, useEffect, useState, type ComponentType } from "react";
 import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { LazyMotion, MotionConfig, m } from "motion/react";
 import { ChevronLeft } from "lucide-react";
@@ -13,8 +13,24 @@ import { LoginPage } from "./LoginPage";
 import { signedIn, useAuth } from "@/store/auth";
 import { cn } from "@/lib/utils";
 
-// Everything but the home screen loads on first visit, so the app opens fast inside Telegram.
-const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })));
+/** Loads every screen's code; see usePagesAhead. */
+const pageLoads: (() => Promise<unknown>)[] = [];
+
+/**
+ * Everything but the home screen is loaded apart from it, so the app opens fast inside Telegram.
+ * A screen already loaded shows in the same frame: React.lazy alone would still leave it blank for a moment.
+ */
+const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) => {
+  let ready: ComponentType | null = null;
+  const get = () => load().then((m) => (ready = m[name]));
+  const Lazy = lazy(() => get().then((c) => ({ default: c })));
+  pageLoads.push(get);
+  return function Page() {
+    // Chosen once: changing it later would rebuild the screen and lose what is typed there.
+    const [Screen] = useState<ComponentType>(() => ready ?? (Lazy as unknown as ComponentType));
+    return <Screen />;
+  };
+};
 const LibraryPage = page(() => import("@/features/library/LibraryPage"), "LibraryPage");
 const ItemPage = page(() => import("@/features/library/ItemPage"), "ItemPage");
 const NewItemPage = page(() => import("@/features/library/NewItemPage"), "NewItemPage");
@@ -83,10 +99,29 @@ const isSettingsCategory = (path: string) => /^\/settings\/(?!plan(\/|$))/.test(
  */
 const pageKey = (path: string) => (isSettingsCategory(path) ? "/settings" : path);
 
+/** Once the first screen has settled, loads the others one by one, so that opening them doesn't wait for the network. */
+function usePagesAhead() {
+  useEffect(() => {
+    let off = false;
+    const timer = window.setTimeout(async () => {
+      for (const get of pageLoads) {
+        if (off) return;
+        // No network: the screen is loaded when it is opened, as before.
+        await get().catch(() => {});
+      }
+    }, 1000);
+    return () => {
+      off = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+}
+
 const motionFeatures = () => import("./motionFeatures").then((r) => r.default);
 
 function Shell() {
   const location = useLocation();
+  usePagesAhead();
   return (
     <LazyMotion features={motionFeatures} strict>
       <MotionConfig reducedMotion="user">

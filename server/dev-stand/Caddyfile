@@ -5,6 +5,8 @@
 		reverse_proxy api:8789
 	}
 	handle {
+		# The app's code is text: several times less to download.
+		encode zstd gzip
 		root * /srv/dist
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
