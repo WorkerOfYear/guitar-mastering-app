@@ -11,6 +11,7 @@ import { BottomNav, SECTION_ROOTS, SectionsMenu, isPlayScreen } from "./Nav";
 import { Backdrop } from "./Backdrop";
 import { LoginPage } from "./LoginPage";
 import { signedIn, useAuth } from "@/store/auth";
+import { cn } from "@/lib/utils";
 
 // Everything but the home screen loads on first visit, so the app opens fast inside Telegram.
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })));
@@ -55,7 +56,13 @@ function BackButton() {
   const back = () => (location.key === "default" ? navigate("/") : navigate(-1));
   return (
     // Same height and line as page titles' row (pt-2, 44px), so it lines up with the sections menu.
-    <Button variant="ghost" size="sm" onClick={back} className="-ml-2 mb-1 mt-2 h-11 gap-0.5 pl-1.5">
+    // A settings category on a wide screen sits next to the categories' menu: no «Назад» needed there.
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={back}
+      className={cn("-ml-2 mb-1 mt-2 h-11 gap-0.5 pl-1.5", /^\/settings\/(?!plan(\/|$))/.test(location.pathname) && "md:hidden")}
+    >
       <ChevronLeft />
       Назад
     </Button>
@@ -100,6 +107,7 @@ function Shell() {
                 <Route path="/theory" element={<TheoryPage />} />
                 <Route path="/progress" element={<ProgressPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/settings/:section" element={<SettingsPage />} />
                 <Route path="/settings/plan" element={<PlanBuilderPage />} />
                 <Route path="/settings/plan/:id" element={<PlanEditorPage />} />
                 <Route path="/metronome" element={<MetronomePage />} />

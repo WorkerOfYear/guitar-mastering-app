@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ChevronDown, Download, Moon, Sun, Upload } from "lucide-react";
-import { Button, Card, NumberField, Segmented, SectionTitle, Toggle } from "@/components/ui";
+import { Link, Navigate, useParams } from "react-router-dom";
+import { CalendarDays, ChevronRight, Database, Download, Guitar, Moon, Palette, Server, Sun, Upload, type LucideIcon } from "lucide-react";
+import { Button, Card, NumberField, Segmented, Toggle } from "@/components/ui";
 import { BLOCK_ICON } from "@/components/ui/icons";
 import { haptic } from "@/app/telegram";
 import { cn } from "@/lib/utils";
@@ -12,13 +13,25 @@ import { useSettings } from "@/store/settings";
 import { BLOCK_META, type BlockKind } from "@/shared/types";
 import { SyncCard } from "./SyncCard";
 
+type SectionId = "practice" | "look" | "fretboard" | "server" | "backup";
+
+/** The settings' categories: a list on phones (each opens its own screen), a menu on the left on wide screens. */
+const SECTIONS: { id: SectionId; title: string; icon: LucideIcon }[] = [
+  { id: "practice", title: "Занятие", icon: CalendarDays },
+  { id: "look", title: "Оформление", icon: Palette },
+  { id: "fretboard", title: "Гриф", icon: Guitar },
+  { id: "server", title: "Сервер и Telegram", icon: Server },
+  { id: "backup", title: "Бэкап", icon: Database },
+];
+
+const THEME_LABEL = { auto: "Авто", dark: "Тёмная", light: "Светлая" } as const;
+
 const DAY_LABELS = ["ВС", "ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ"];
 
 export function SettingsPage() {
   const { fretboard, setFretboard, theme, setTheme } = useSettings();
   const { practice, setPractice, replaceAll } = useData();
   const file = useRef<HTMLInputElement>(null);
-  const [more, setMore] = useState(false);
 
   const download = () => {
     const blob = new Blob([JSON.stringify(exportData(), null, 2)], { type: "application/json" });
@@ -40,11 +53,21 @@ export function SettingsPage() {
     }
   };
 
-  return (
-    <div>
-      <PageHeader title="Настройки" />
+  const { section } = useParams();
+  const current = SECTIONS.find((x) => x.id === section);
+  if (section && !current) return <Navigate to="/settings" replace />;
+  // A wide screen with no category chosen shows the first one next to the menu.
+  const shown = current ?? SECTIONS[0];
 
-      <SectionTitle>Занятие</SectionTitle>
+  const minutes = Object.values(practice.blocks).reduce((a, b) => a + b, 0);
+  const summary: Partial<Record<SectionId, string>> = {
+    practice: `${minutes} мин · ${practice.days.map((d) => DAY_LABELS[d]).join(" ")}`,
+    look: THEME_LABEL[theme as keyof typeof THEME_LABEL],
+    fretboard: `${fretboard.frets} ладов${fretboard.leftHanded ? " · для левши" : ""}`,
+    backup: "в файл и из файла",
+  };
+  const bodies: Record<SectionId, ReactNode> = {
+    practice: (
       <Card className="space-y-3">
         <div className="grid grid-cols-2 gap-2">
           {(Object.keys(practice.blocks) as BlockKind[]).map((k) => {
@@ -103,8 +126,8 @@ export function SettingsPage() {
           />
         </div>
       </Card>
-
-      <SectionTitle>Оформление</SectionTitle>
+    ),
+    look: (
       <Card>
         <Segmented
           value={theme}
@@ -117,23 +140,8 @@ export function SettingsPage() {
         />
         <p className="mt-2 px-1 text-xs text-muted">Авто — как в Telegram, а в браузере — как в системе.</p>
       </Card>
-
-      <button
-        type="button"
-        aria-expanded={more}
-        onClick={() => {
-          haptic();
-          setMore((v) => !v);
-        }}
-        className="mt-5 flex h-12 w-full items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-muted transition-colors active:bg-surface-2"
-      >
-        {more ? "Скрыть остальные настройки" : "Остальные настройки"}
-        <ChevronDown className={cn("size-4 transition-transform", more && "rotate-180")} />
-      </button>
-
-      {more && (
-        <>
-          <SectionTitle>Гриф</SectionTitle>
+    ),
+    fretboard: (
           <Card>
             <div className="pb-2 text-sm">Количество ладов</div>
             <Segmented
@@ -149,11 +157,9 @@ export function SettingsPage() {
               onChange={(v) => setFretboard({ showOutside: v })}
             />
           </Card>
-
-          <SectionTitle>Сервер и Telegram</SectionTitle>
-          <SyncCard />
-
-          <SectionTitle>Бэкап</SectionTitle>
+    ),
+    server: <SyncCard />,
+    backup: (
           <Card className="space-y-2">
             <div className="grid grid-cols-2 gap-2">
               <Button variant="secondary" onClick={download}>
@@ -165,8 +171,56 @@ export function SettingsPage() {
             </div>
             <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} />
           </Card>
-        </>
+    ),
+  };
+
+  return (
+    <div>
+      {/* On a phone a category's screen has its own title (and the app's «Назад»); the list keeps «Настройки». */}
+      <div className={cn(current && "hidden md:block")}>
+        <PageHeader title="Настройки" />
+      </div>
+      {current && (
+        <div className="md:hidden">
+          <PageHeader title={current.title} />
+        </div>
       )}
+      <div className="md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:items-start md:gap-6">
+        <nav aria-label="Разделы настроек" className={cn(current && "hidden md:block")}>
+          <Card className="overflow-hidden p-0 md:rounded-none md:border-0 md:bg-transparent md:shadow-none">
+            {SECTIONS.map((x) => {
+              const on = x.id === shown.id;
+              return (
+                <Link
+                  key={x.id}
+                  to={`/settings/${x.id}`}
+                  // Between categories on a wide screen: one step back still leaves the settings.
+                  replace={!!current}
+                  aria-current={on ? "page" : undefined}
+                  className={cn(
+                    "flex items-center gap-3 border-b border-line/70 px-4 py-3 transition-colors last:border-0 active:bg-surface-2",
+                    "md:mb-0.5 md:rounded-xl md:border-0 md:px-3 md:py-2 md:text-muted md:hover:bg-surface-2/70",
+                    on && "md:bg-surface-2 md:font-semibold md:text-fg",
+                  )}
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent/12 text-accent md:size-7 md:rounded-lg md:bg-transparent">
+                    <x.icon className="size-4.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[0.95rem] leading-tight md:text-sm">{x.title}</span>
+                    {summary[x.id] && <span className="block truncate text-xs text-muted md:hidden">{summary[x.id]}</span>}
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-muted md:hidden" />
+                </Link>
+              );
+            })}
+          </Card>
+        </nav>
+        <div className={cn(!current && "hidden md:block")}>
+          <h2 className="hidden px-1 pb-3 text-lg font-bold md:block">{shown.title}</h2>
+          {bodies[shown.id]}
+        </div>
+      </div>
     </div>
   );
 }
