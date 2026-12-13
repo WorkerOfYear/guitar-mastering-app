@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as KeyPress, type PointerEvent as Pointer, type ReactNode, type RefObject } from "react";
-import { ArrowLeftToLine, ArrowRightToLine, Maximize, Minimize, Pause, Play, Repeat, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeftToLine, ArrowRightToLine, LoaderCircle, Maximize, Minimize, Pause, Play, Repeat, Volume2, VolumeX } from "lucide-react";
 import type { PlayerControl } from "@/components/tab/TabPlayer";
 import { cn } from "@/lib/utils";
 
@@ -72,9 +72,11 @@ interface Props {
   start?: number;
   /** A vertical video (Instagram): no wider than it is, loops whole when there is no loop */
   vertical?: boolean;
+  /** The whole video has loaded (called more than once) */
+  onLoaded?: () => void;
 }
 
-export function OwnVideo({ url, loopKey, playing, onBlocked, control, start = 0, vertical }: Props) {
+export function OwnVideo({ url, loopKey, playing, onBlocked, control, start = 0, vertical, onLoaded }: Props) {
   const el = useRef<HTMLVideoElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -165,6 +167,29 @@ export function OwnVideo({ url, loopKey, playing, onBlocked, control, start = 0,
     return () => {
       for (const [e, f] of events) v.removeEventListener(e, f);
       document.removeEventListener("fullscreenchange", fs);
+    };
+  }, []);
+
+  // ---------- loading: a spinner while there is nothing to show yet, or the connection can't keep up
+
+  const [waiting, setWaiting] = useState(true);
+  const loaded = useRef(onLoaded);
+  loaded.current = onLoaded;
+
+  useEffect(() => {
+    const v = el.current;
+    if (!v) return;
+    const check = () => {
+      // HAVE_CURRENT_DATA shows a picture; playing on needs HAVE_FUTURE_DATA. An error ends the wait too.
+      setWaiting(!v.error && v.readyState < (v.paused ? 2 : 3));
+      const b = v.buffered;
+      if (b.length === 1 && b.start(0) < 0.1 && v.duration > 0 && b.end(0) >= v.duration - 0.1) loaded.current?.();
+    };
+    check();
+    const events = ["loadstart", "loadeddata", "canplay", "canplaythrough", "progress", "suspend", "waiting", "playing", "pause", "seeked", "error"];
+    for (const e of events) v.addEventListener(e, check);
+    return () => {
+      for (const e of events) v.removeEventListener(e, check);
     };
   }, []);
 
@@ -390,9 +415,19 @@ export function OwnVideo({ url, loopKey, playing, onBlocked, control, start = 0,
         preload={vertical ? "auto" : "metadata"}
         onLoadedMetadata={seekToStart}
         onPointerUp={tapVideo}
-        className={cn("block", full ? "h-full w-full object-contain" : vertical ? "max-h-[70vh] max-w-full" : "aspect-video w-full")}
+        className={cn(
+          "block",
+          full ? "h-full w-full object-contain" : vertical ? "max-h-[70vh] max-w-full" : "aspect-video w-full",
+          // Its own size isn't known yet: a reel's usual one, so the page doesn't jump.
+          vertical && !full && !duration && "aspect-[9/16] w-80",
+        )}
       />
-      {paused && (
+      {waiting && (
+        <div role="status" aria-label="Видео загружается" className="pointer-events-none absolute inset-0 flex items-center justify-center text-white/80">
+          <LoaderCircle className="size-10 animate-spin" />
+        </div>
+      )}
+      {paused && !waiting && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="flex size-16 items-center justify-center rounded-full bg-black/50 text-white">
             <Play className="ml-1 size-8 fill-current" />

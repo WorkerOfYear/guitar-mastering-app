@@ -1,13 +1,13 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { ExternalLink, LoaderCircle, Play, TriangleAlert } from "lucide-react";
 import type { PlayerControl } from "@/components/tab/TabPlayer";
 import type { VideoLink } from "@/shared/types";
-import { loadInstagramVideo, youtubeVideo, type VideoProgress } from "@/lib/tabFiles";
+import { instagramVideo, keepInstagramVideo, youtubeVideo, type VideoProgress } from "@/lib/tabFiles";
 import { YouTubePlayer } from "./YouTubePlayer";
 import { OwnVideo } from "./OwnVideo";
 
-// The item's video, controlled from outside like the tab player, in the app's own <video>: Instagram as an mp4 the server
-// downloaded (kept on the device too), YouTube as an mp4 the server downloaded and streams. Until the server has the
+// The item's video, controlled from outside like the tab player, in the app's own <video>: both as an mp4 the server
+// downloaded and streams (Instagram's is then kept on the device too). Until the server has the
 // YouTube video (the first look starts the download) or if it can't get it, YouTube's own IFrame player.
 
 interface Props {
@@ -102,22 +102,35 @@ function YouTubeVideo({ itemId, videoId, start, ...own }: Own & { itemId: string
 function InstagramPlayer({ itemId, code, ...own }: Own & { itemId: string; code: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
+  // Played from the server: once it has loaded whole, a copy stays on this device.
+  const keep = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    let u = "";
+    let blob = "";
     let cancelled = false;
-    loadInstagramVideo(itemId, code)
-      .then((data) => {
+    keep.current = null;
+    instagramVideo(itemId, code)
+      .then((v) => {
         if (cancelled) return;
-        u = URL.createObjectURL(new Blob([data], { type: "video/mp4" }));
-        setUrl(u);
+        if ("data" in v) {
+          blob = URL.createObjectURL(new Blob([v.data], { type: "video/mp4" }));
+          setUrl(blob);
+          return;
+        }
+        keep.current = () => void keepInstagramVideo(itemId, code, v).catch(() => undefined); // not kept: it streams again
+        setUrl(v.url);
       })
       .catch((e: Error) => !cancelled && setError(e.message));
     return () => {
       cancelled = true;
-      if (u) URL.revokeObjectURL(u);
+      if (blob) URL.revokeObjectURL(blob);
     };
   }, [itemId, code]);
+
+  const loaded = () => {
+    keep.current?.();
+    keep.current = null;
+  };
 
   if (error)
     return (
@@ -135,7 +148,7 @@ function InstagramPlayer({ itemId, code, ...own }: Own & { itemId: string; code:
         Загружаю видео из Instagram…
       </div>
     );
-  return <OwnVideo url={url} loopKey={`${itemId}:ig:${code}`} vertical {...own} />;
+  return <OwnVideo url={url} loopKey={`${itemId}:ig:${code}`} vertical onLoaded={loaded} {...own} />;
 }
 
 const PHASE: Record<"wait" | "merge" | "send", string> = { wait: "Готовлю…", merge: "Склеиваю…", send: "Почти готово" };

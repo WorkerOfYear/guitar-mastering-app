@@ -174,8 +174,46 @@ describe("/api/video", () => {
     const stored = await files.GET(req("/api/files?key=song-1:ig:DejleJDxYHu"));
     expect(stored.headers.get("content-type")).toBe("video/mp4");
     expect(stored.headers.get("x-updated")).toBe(r.headers.get("x-updated"));
+    // By a link it isn't downloaded again, and the link plays this file only.
+    const link = (await (await media.video(req("/api/video?ig=DejleJDxYHu&save=song-1&link=1"))).json()) as { url: string };
+    expect(calls).toHaveLength(1);
+    expect(link.url).toMatch(/^\/api\/stream\?key=song-1%3Aig%3ADejleJDxYHu&exp=\d+&sig=/);
+    const server = http.createServer((rq, rs) => media.stream(rq, rs, new URL(rq.url ?? "/", "http://x"), {}));
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    try {
+      const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const part = await realFetch(at + link.url, { headers: { Range: "bytes=1-2" } });
+      expect(part.status).toBe(206);
+      expect((await part.arrayBuffer()).byteLength).toBe(2);
+      expect((await realFetch(at + link.url.replace("song-1", "song-2"))).status).toBe(403);
+    } finally {
+      server.close();
+    }
     expect((await media.video(req("/api/video?ig=../x&save=song-1"))).status).toBe(400);
     expect((await media.video(req("/api/video?ig=DejleJDxYHu&save=song-1", { token: null }))).status).toBe(401);
+  });
+});
+
+describe("/api/stream", () => {
+  it("gives a player that asks for the rest of the file one piece at a time, and the whole file without a range", async () => {
+    vi.stubEnv("AUDIO_KEY", "audio-key");
+    const size = 1024 * 1024 + 500;
+    vi.stubGlobal("fetch", async () => new Response(new Uint8Array(size), { headers: { "Content-Type": "video/mp4" } }));
+    const { url } = (await (await media.video(req("/api/video?ig=DejleJDxYHu&save=song-9&link=1"))).json()) as { url: string };
+    const server = http.createServer((rq, rs) => media.stream(rq, rs, new URL(rq.url ?? "/", "http://x"), {}));
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    try {
+      const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}${url}`;
+      const first = await realFetch(at, { headers: { Range: "bytes=0-" } });
+      expect(first.headers.get("content-range")).toBe(`bytes 0-1048575/${size}`);
+      expect((await first.arrayBuffer()).byteLength).toBe(1048576);
+      const last = await realFetch(at, { headers: { Range: "bytes=1048576-" } });
+      expect(last.headers.get("content-range")).toBe(`bytes 1048576-${size - 1}/${size}`);
+      await last.arrayBuffer();
+      expect((await (await realFetch(at)).arrayBuffer()).byteLength).toBe(size);
+    } finally {
+      server.close();
+    }
   });
 });
 

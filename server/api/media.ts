@@ -3,7 +3,7 @@
 //       (with save it is also stored as that item's recording, so the app doesn't upload it back)
 //   GET /api/video?ig=<Instagram code>&save=<item id>                         → the Instagram video as mp4, stored as the
 //       item's file "<item id>:ig:<code>" (the app plays it itself: Instagram's embed shows the account, likes and all,
-//       and often won't play on iPhones)
+//       and often won't play on iPhones); with &link=1 → { url, updatedAt } instead, to play it while it loads, as below
 //   GET /api/video?id=<YouTube id>&save=<item id>                             → { url, updatedAt } of the YouTube video stored
 //       as "<item id>:yt:<id>" (mp4 up to 720p), or 202 { pending: true, progress: { phase, percent } | null } while the server downloads it — the first call
 //       starts that; a lesson can be hundreds of MB, too big to wait for in one request or to keep on a phone. The url is
@@ -152,13 +152,23 @@ export const video = handle(async (req) => {
   const ig = q.get("ig") ?? "";
   const file = `${save}:ig:${ig}`;
   if (!/^[\w-]{5,64}$/.test(ig) || !FILE_KEY.test(file)) throw new HttpError(400, "Нужны ig=<код поста> и save=<id элемента>");
+  const link = q.get("link") === "1";
+  const answer = (updatedAt: number) => json({ url: signedLink("/api/stream", file), updatedAt });
+  const have = link ? fileInfo(file) : null;
+  if (have) return answer(have.updatedAt);
   const { data, headers } = await forward(`${audioBase()}/video?ig=${encodeURIComponent(ig)}`, key, []);
-  headers["X-Updated"] = String(saveFile(file, data, headers["Content-Type"], null).updatedAt);
+  const { updatedAt } = saveFile(file, data, headers["Content-Type"], null);
+  if (link) return answer(updatedAt);
+  headers["X-Updated"] = String(updatedAt);
   return new Response(data, { headers });
 });
 
+// A player asking for "all from here on" gets this much and asks again for the next piece. Given everything in one answer,
+// Chrome holds the connection back once it has some 2 MB ahead, and through Tailscale it then barely picks up speed again.
+const PIECE = 1024 * 1024;
+
 /**
- * GET|HEAD /api/stream?key=<file>&exp=…&sig=… — a stored YouTube video by the link /api/video gave, with Range, so the
+ * GET|HEAD /api/stream?key=<file>&exp=…&sig=… — a stored YouTube or Instagram video by the link /api/video gave, with Range, so the
  * player starts at once and seeks without loading the whole file. Served by main.ts straight from the disk: the other
  * routes build the whole answer in memory.
  */
@@ -169,19 +179,22 @@ export function stream(req: http.IncomingMessage, res: http.ServerResponse, url:
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...cors });
     res.end(JSON.stringify({ error }));
   };
-  if (!key.includes(":yt:") || !checkLink(key, q.get("exp") ?? "", q.get("sig") ?? "")) return fail(403, "Ссылка на видео устарела — открой его заново");
+  if (!/:(yt|ig):/.test(key) || !checkLink(key, q.get("exp") ?? "", q.get("sig") ?? "")) return fail(403, "Ссылка на видео устарела — открой его заново");
   const info = fileInfo(key);
   const file = storedPath(key);
   if (!info || !file) return fail(404, "Видео нет на сервере");
   const size = fs.statSync(file).size;
-  const headers: Record<string, string> = { "Content-Type": info.mime, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=86400", ...cors };
-  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ""));
+  // With the ETag the browser caches the pieces it got, so playing again (or keeping the video) needn't load them twice.
+  const etag = `"${info.updatedAt}-${size}"`;
+  const headers: Record<string, string> = { "Content-Type": info.mime, "Accept-Ranges": "bytes", ETag: etag, "Cache-Control": "private, max-age=86400", ...cors };
+  const ifRange = req.headers["if-range"];
+  const range = ifRange && ifRange !== etag ? null : /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ""));
   let start = 0;
   let end = size - 1;
   if (range && (range[1] || range[2])) {
     if (range[1]) {
       start = Number(range[1]);
-      if (range[2]) end = Math.min(Number(range[2]), size - 1);
+      end = Math.min(range[2] ? Number(range[2]) : start + PIECE - 1, size - 1);
     } else start = Math.max(0, size - Number(range[2])); // "bytes=-N": the last N bytes
     if (start > end || start >= size) {
       res.writeHead(416, { "Content-Range": `bytes */${size}`, ...cors });

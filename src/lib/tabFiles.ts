@@ -252,26 +252,37 @@ export async function loadTakes(itemId: string): Promise<Take[]> {
 // An Instagram video, downloaded by the server as mp4 and played in the app's own player (Instagram's embed shows the
 // account, likes and comments, and often doesn't play on iPhones). Keyed by the post too, so a replaced link isn't mixed up.
 const instagramKey = (itemId: string, code: string) => `${itemId}:ig:${code}`;
-const fetching = new Map<string, Promise<ArrayBuffer>>();
+const linking = new Map<string, Promise<{ url: string; updatedAt: number }>>();
 
-/** The video from this device or the server; the first time, the server downloads it from Instagram. */
-export async function loadInstagramVideo(itemId: string, code: string): Promise<ArrayBuffer> {
+/**
+ * An Instagram video to play: { data } when this device has it (a post's video never changes, so without asking the
+ * server), else { url } — the server's copy, played while it loads; the first time, the server downloads it from Instagram.
+ */
+export async function instagramVideo(itemId: string, code: string): Promise<{ data: ArrayBuffer } | { url: string; updatedAt: number }> {
   const key = instagramKey(itemId, code);
-  const have = await load(key);
-  if (have) return have;
-  let job = fetching.get(key);
+  const data = (await cached(key).catch(() => undefined)) as ArrayBuffer | undefined;
+  if (data) return { data };
+  let job = linking.get(key);
   if (!job) {
     job = (async () => {
-      const r = await apiFetch(`/api/video?ig=${encodeURIComponent(code)}&save=${encodeURIComponent(itemId)}`);
+      const r = await apiFetch(`/api/video?ig=${encodeURIComponent(code)}&save=${encodeURIComponent(itemId)}&link=1`);
       if (!r.ok) throw new Error(await failure(r));
-      const data = await r.arrayBuffer();
-      await cache(key, data);
-      setVer(key, Number(r.headers.get("X-Updated")) || Date.now());
-      return data;
-    })().finally(() => fetching.delete(key));
-    fetching.set(key, job);
+      const { url, updatedAt } = (await r.json()) as { url: string; updatedAt: number };
+      return { url: `${API_URL}${url}`, updatedAt };
+    })().finally(() => linking.delete(key));
+    linking.set(key, job);
   }
   return job;
+}
+
+/** Keeps a video played by its link on this device, for next time and offline. Call once it has loaded whole: the browser then usually has it already. */
+export async function keepInstagramVideo(itemId: string, code: string, link: { url: string; updatedAt: number }) {
+  const key = instagramKey(itemId, code);
+  const r = await fetch(link.url, { cache: "force-cache" });
+  if (r.status !== 200) return;
+  await cache(key, await r.arrayBuffer());
+  setVer(key, link.updatedAt);
+  setPending(key, undefined);
 }
 
 // A YouTube video, downloaded by the server (mp4 up to 720p) and streamed from it: a lesson is too big to keep on the device.
