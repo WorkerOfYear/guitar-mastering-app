@@ -1,9 +1,11 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { pluckEnergy, stringPath, type Pluck } from "@/lib/pluck";
+import { useEffect, useId, useRef, type ReactNode } from "react";
+import { pluckEnergy, setQuietY, stringPath, type Pluck } from "@/lib/pluck";
 
 const HEIGHT = 32;
 const Y = HEIGHT / 2;
 const REST_OPACITY = 0.28;
+/** Over how many pixels the string thins out past the cards */
+const TAPER = 40;
 
 /**
  * A caption on a string of the background: it runs across the whole screen behind the cards
@@ -12,7 +14,10 @@ const REST_OPACITY = 0.28;
 export function StringDivider({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
-  const line = useRef<SVGPathElement>(null);
+  // Two strokes of one string: a hairline across the screen and the full one as wide as the cards.
+  const lines = useRef<SVGGElement>(null);
+  const body = useRef<SVGLinearGradientElement>(null);
+  const bodyId = useId();
 
   useEffect(() => {
     const box = root.current!;
@@ -25,8 +30,9 @@ export function StringDivider({ children }: { children: ReactNode }) {
       const now = performance.now();
       const energy = pluck ? pluckEnergy(pluck, now) : 0;
       if (energy < 0.02) pluck = null;
-      line.current?.setAttribute("d", stringPath(Y, width, pluck, now));
-      line.current?.setAttribute("stroke-opacity", String(REST_OPACITY + (pluck ? 0.3 * energy : 0)));
+      const d = stringPath(Y, width, pluck, now);
+      lines.current?.querySelectorAll("path").forEach((el) => el.setAttribute("d", d));
+      lines.current?.setAttribute("stroke-opacity", String(REST_OPACITY + (pluck ? 0.3 * energy : 0)));
       frame = pluck ? requestAnimationFrame(draw) : 0;
     };
 
@@ -34,12 +40,20 @@ export function StringDivider({ children }: { children: ReactNode }) {
     const fit = () => {
       width = document.documentElement.clientWidth;
       svg.current!.style.width = `${width}px`;
-      svg.current!.style.left = `${-box.getBoundingClientRect().left}px`;
+      const { left, right } = box.getBoundingClientRect();
+      svg.current!.style.left = `${-left}px`;
+      body.current!.setAttribute("x2", String(width));
+      [left - TAPER, left, right, right + TAPER].forEach((x, i) => body.current!.children[i].setAttribute("offset", String(Math.min(1, Math.max(0, x / width)))));
       if (!frame) draw();
+      place();
     };
+    const place = () => setQuietY(box.getBoundingClientRect().top + Y);
     const sizes = new ResizeObserver(fit);
     sizes.observe(document.documentElement);
     sizes.observe(box);
+    // A card above opening or closing moves the string.
+    if (box.parentElement) sizes.observe(box.parentElement);
+    window.addEventListener("scroll", place, { passive: true });
     fit();
 
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -74,6 +88,8 @@ export function StringDivider({ children }: { children: ReactNode }) {
     }
     return () => {
       sizes.disconnect();
+      window.removeEventListener("scroll", place);
+      setQuietY(null);
       window.removeEventListener("pointerdown", down);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -89,10 +105,18 @@ export function StringDivider({ children }: { children: ReactNode }) {
         ref={svg}
         aria-hidden
         height={HEIGHT}
-        // The string melts away towards the screen's edges and parts around the caption.
-        className="pointer-events-none absolute top-0 -z-10 max-w-none overflow-visible [mask-image:linear-gradient(to_right,transparent,#000_22%,#000_calc(50%-3.25rem),transparent_calc(50%-2.25rem),transparent_calc(50%+2.25rem),#000_calc(50%+3.25rem),#000_78%,transparent)]"
+        // The string parts around the caption.
+        className="pointer-events-none absolute top-0 -z-10 max-w-none overflow-visible [mask-image:linear-gradient(to_right,#000_calc(50%-3.25rem),transparent_calc(50%-2.25rem),transparent_calc(50%+2.25rem),#000_calc(50%+3.25rem))]"
       >
-        <path ref={line} fill="none" stroke="var(--text)" strokeOpacity={REST_OPACITY} strokeWidth={1} />
+        <linearGradient ref={body} id={bodyId} gradientUnits="userSpaceOnUse" x1={0} y1={0} y2={0}>
+          {[0, 1, 1, 0].map((o, i) => (
+            <stop key={i} stopColor="var(--text)" stopOpacity={o} />
+          ))}
+        </linearGradient>
+        <g ref={lines} fill="none" strokeOpacity={REST_OPACITY}>
+          <path stroke="var(--text)" strokeWidth={0.4} />
+          <path stroke={`url(#${bodyId})`} strokeWidth={1} />
+        </g>
       </svg>
       {children}
     </div>

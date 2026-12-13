@@ -29,3 +29,23 @@ export function stringPath(y: number, width: number, p: Pluck | null, now: numbe
   }
   return `M${pts.join(" L")}`;
 }
+
+// A page's own string asks the backdrop to hide the strings next to it, so the two don't mix.
+let quietY: number | null = null;
+let onQuiet: ((y: number | null) => void) | null = null;
+
+/** Where the page's string is on the screen (px from the top), or null when there is none. */
+export function setQuietY(y: number | null) {
+  if (y === quietY) return;
+  quietY = y;
+  onQuiet?.(y);
+}
+
+/** The backdrop's side: called now and on every move. Returns the unsubscribe. */
+export function watchQuietY(fn: (y: number | null) => void) {
+  onQuiet = fn;
+  fn(quietY);
+  return () => {
+    if (onQuiet === fn) onQuiet = null;
+  };
+}

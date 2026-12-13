@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { pluckEnergy, stringPath, type Pluck } from "@/lib/pluck";
+import { pluckEnergy, stringPath, watchQuietY, type Pluck } from "@/lib/pluck";
 
 // The app's background: faint strings and frets across the top of the screen, fading out downwards,
 // over a soft accent glow. Fixed behind everything, never in the way of taps.
@@ -15,9 +15,24 @@ const FRETS = Array.from({ length: 11 }, (_, n) => 12 + (376 * (1 - 0.88 ** n)) 
 // Barely there: the strings show around titles and between cards, so they must not compete with the text.
 const REST_OPACITY = 0.045;
 const FRET_OPACITY = 0.03;
+/** How far from a page's own string the backdrop's strings stay hidden, px */
+const QUIET = 64;
 
 export function Backdrop() {
   const lines = useRef<(SVGPathElement | null)[]>([]);
+  const strings = useRef<SVGSVGElement>(null);
+
+  // The layer starts at the top of the screen, so screen pixels are its own.
+  useEffect(
+    () =>
+      watchQuietY((y) => {
+        const mask =
+          y === null ? "" : `linear-gradient(#000 ${y - QUIET - 24}px, transparent ${y - QUIET}px, transparent ${y + QUIET}px, #000 ${y + QUIET + 24}px)`;
+        strings.current?.style.setProperty("mask-image", mask);
+        strings.current?.style.setProperty("-webkit-mask-image", mask);
+      }),
+    [],
+  );
 
   useEffect(() => {
     // Only with a real mouse, and not for people who asked the system for less motion.
@@ -79,7 +94,7 @@ export function Backdrop() {
       className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-[60vh] [mask-image:linear-gradient(#000_10%,transparent_65%)]"
       style={{ background: "radial-gradient(70% 55% at 50% 0%, color-mix(in oklab, var(--accent) 12%, transparent), transparent 75%)" }}
     >
-      <svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+      <svg ref={strings} className="absolute inset-0" width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
         <g stroke="var(--text)" fill="none">
           {STRINGS.map((s) => (
             <path
@@ -94,6 +109,8 @@ export function Backdrop() {
             />
           ))}
         </g>
+      </svg>
+      <svg className="absolute inset-0" width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
         <g stroke="var(--text)" strokeOpacity={FRET_OPACITY} strokeWidth={1.5}>
           {FRETS.map((x) => (
             <line key={x} x1={x} x2={x} y1={48} y2={212} vectorEffect="non-scaling-stroke" />
