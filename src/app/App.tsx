@@ -61,7 +61,7 @@ function BackButton() {
       variant="ghost"
       size="sm"
       onClick={back}
-      className={cn("-ml-2 mb-1 mt-2 h-11 gap-0.5 pl-1.5", /^\/settings\/(?!plan(\/|$))/.test(location.pathname) && "md:hidden")}
+      className={cn("-ml-2 mb-1 mt-2 h-11 gap-0.5 pl-1.5", isSettingsCategory(location.pathname) && "md:hidden")}
     >
       <ChevronLeft />
       Назад
@@ -74,6 +74,15 @@ function StartPage() {
   const page = new URLSearchParams(window.location.search).get("page");
   return page && TAB_ROOTS.includes(`/${page}`) ? <Navigate to={`/${page}`} replace /> : <TodayPage />;
 }
+
+/** A settings category (not the plan builder) is that page's own path: true for "/settings/look". */
+const isSettingsCategory = (path: string) => /^\/settings\/(?!plan(\/|$))/.test(path);
+
+/**
+ * What the page fade is keyed on: a new key rebuilds the page and fades it in.
+ * Settings categories share one, so switching between them changes only the content, without a flash.
+ */
+const pageKey = (path: string) => (isSettingsCategory(path) ? "/settings" : path);
 
 const motionFeatures = () => import("./motionFeatures").then((r) => r.default);
 
@@ -95,7 +104,7 @@ function Shell() {
           )}
           <BackButton />
           {/* Opacity only: a transform here would break position: fixed inside the pages. */}
-          <m.div key={location.pathname} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease: "easeOut" }}>
+          <m.div key={pageKey(location.pathname)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease: "easeOut" }}>
             <Suspense fallback={null}>
               <Routes location={location}>
                 <Route path="/" element={<StartPage />} />
@@ -106,8 +115,7 @@ function Shell() {
                 <Route path="/library/:id" element={<ItemPage />} />
                 <Route path="/theory" element={<TheoryPage />} />
                 <Route path="/progress" element={<ProgressPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/settings/:section" element={<SettingsPage />} />
+                <Route path="/settings/:section?" element={<SettingsPage />} />
                 <Route path="/settings/plan" element={<PlanBuilderPage />} />
                 <Route path="/settings/plan/:id" element={<PlanEditorPage />} />
                 <Route path="/metronome" element={<MetronomePage />} />
