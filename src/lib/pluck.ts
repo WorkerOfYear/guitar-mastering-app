@@ -1,5 +1,7 @@
 // How a plucked string moves, for the strings drawn in the interface (the backdrop, the line on «Сегодня»).
 
+/** A string at rest. Barely there: strings show around titles and between cards, so they must not compete with the text. */
+export const STRING_OPACITY = 0.045;
 /** How long a pluck rings, seconds (amplitude falls by e each DECAY) */
 const DECAY = 0.45;
 /** Visible wobbles per second */

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { pluckEnergy, stringPath, watchQuietY, type Pluck } from "@/lib/pluck";
+import { pluckEnergy, STRING_OPACITY, stringPath, watchQuietY, type Pluck } from "@/lib/pluck";
 
 // The app's background: faint strings and frets across the top of the screen, fading out downwards,
 // over a soft accent glow. Fixed behind everything, never in the way of taps.
@@ -12,8 +12,6 @@ const stringY = (s: number) => 60 + s * 28;
 /** Fret wires across the width, closer together up the neck like on a guitar. */
 const FRETS = Array.from({ length: 11 }, (_, n) => 12 + (376 * (1 - 0.88 ** n)) / (1 - 0.88 ** 10));
 
-// Barely there: the strings show around titles and between cards, so they must not compete with the text.
-const REST_OPACITY = 0.045;
 const FRET_OPACITY = 0.03;
 /** How far from a page's own string the backdrop's strings stay hidden, px */
 const QUIET = 64;
@@ -54,7 +52,7 @@ export function Backdrop() {
         else if (p) ringing = true;
         el.setAttribute("d", stringPath(stringY(s), W, plucks[s], now));
         // A ringing string shows a little more, then fades back with its swing.
-        el.setAttribute("stroke-opacity", String(REST_OPACITY + 0.18 * energy * Math.min(1, Math.abs(p?.amp ?? 0) / 4)));
+        el.setAttribute("stroke-opacity", String(STRING_OPACITY + 0.18 * energy * Math.min(1, Math.abs(p?.amp ?? 0) / 4)));
       });
       frame = ringing ? requestAnimationFrame(draw) : 0;
     };
@@ -103,7 +101,7 @@ export function Backdrop() {
                 lines.current[s] = el;
               }}
               d={stringPath(stringY(s), W, null, 0)}
-              strokeOpacity={REST_OPACITY}
+              strokeOpacity={STRING_OPACITY}
               strokeWidth={0.6 + s * 0.3}
               vectorEffect="non-scaling-stroke"
             />

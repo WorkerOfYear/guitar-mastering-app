@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { pluckEnergy, setQuietY, stringPath, type Pluck } from "@/lib/pluck";
+import { pluckEnergy, setQuietY, STRING_OPACITY, stringPath, type Pluck } from "@/lib/pluck";
 
 const HEIGHT = 32;
 const Y = HEIGHT / 2;
-const REST_OPACITY = 0.28;
-/** Over how many pixels the string thins out past the cards */
-const TAPER = 40;
+/** What the string gains along the cards: a little darker there than the backdrop's strings */
+const CARDS_OPACITY = 0.09;
+/** Over how many pixels it pales past the cards */
+const TAPER = 64;
 
 /**
  * A caption on a string of the background: it runs across the whole screen behind the cards
@@ -14,7 +15,7 @@ const TAPER = 40;
 export function StringDivider({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
-  // Two strokes of one string: a hairline across the screen and the full one as wide as the cards.
+  // Two strokes of one string: the backdrop's own color across the screen and a darker one as wide as the cards.
   const lines = useRef<SVGGElement>(null);
   const body = useRef<SVGLinearGradientElement>(null);
   const bodyId = useId();
@@ -31,8 +32,11 @@ export function StringDivider({ children }: { children: ReactNode }) {
       const energy = pluck ? pluckEnergy(pluck, now) : 0;
       if (energy < 0.02) pluck = null;
       const d = stringPath(Y, width, pluck, now);
-      lines.current?.querySelectorAll("path").forEach((el) => el.setAttribute("d", d));
-      lines.current?.setAttribute("stroke-opacity", String(REST_OPACITY + (pluck ? 0.3 * energy : 0)));
+      lines.current?.querySelectorAll("path").forEach((el, i) => {
+        el.setAttribute("d", d);
+        // A ringing string shows a little more, like the backdrop's.
+        el.setAttribute("stroke-opacity", String((i ? CARDS_OPACITY : STRING_OPACITY) + (pluck ? 0.12 * energy : 0)));
+      });
       frame = pluck ? requestAnimationFrame(draw) : 0;
     };
 
@@ -113,9 +117,9 @@ export function StringDivider({ children }: { children: ReactNode }) {
             <stop key={i} stopColor="var(--text)" stopOpacity={o} />
           ))}
         </linearGradient>
-        <g ref={lines} fill="none" strokeOpacity={REST_OPACITY}>
-          <path stroke="var(--text)" strokeWidth={0.4} />
-          <path stroke={`url(#${bodyId})`} strokeWidth={1} />
+        <g ref={lines} fill="none" strokeWidth={1.2}>
+          <path stroke="var(--text)" strokeOpacity={STRING_OPACITY} />
+          <path stroke={`url(#${bodyId})`} strokeOpacity={CARDS_OPACITY} />
         </g>
       </svg>
       {children}
