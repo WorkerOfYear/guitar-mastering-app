@@ -1,4 +1,4 @@
-import { Flame, Guitar, Music2, Puzzle, Repeat, Spline, GraduationCap, Zap, type LucideIcon } from "lucide-react";
+import { Dumbbell, Flame, Guitar, Music2, Puzzle, Repeat, Spline, GraduationCap, type LucideIcon } from "lucide-react";
 import type { BlockKind, ItemType } from "@/shared/types";
 
 /** Icons for blocks and item types; the emoji in BLOCK_META/TYPE_META stay for bot messages. */
@@ -10,7 +10,7 @@ export const BLOCK_ICON: Record<BlockKind, LucideIcon> = {
 };
 
 export const TYPE_ICON: Record<ItemType, LucideIcon> = {
-  technique: Zap,
+  technique: Dumbbell,
   song: Music2,
   lick: Spline,
   theory: GraduationCap,

@@ -5,6 +5,7 @@ import { Button, Card, Input } from "@/components/ui";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { BLOCK_ICON, IconTile, TYPE_ICON } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/Placeholder";
+import { KindFilter, type Kind } from "@/features/library/KindFilter";
 import { templateSize } from "@/features/session/plan";
 import { entryKey, unitTitle } from "@/lib/progress";
 import { cn } from "@/lib/utils";
@@ -171,6 +172,7 @@ export function PlanEditorPage() {
 /** Library list to pick from; songs also offer their sections. Stays open to add several. */
 function Picker({ block, chosen, onAdd, onDone }: { block: TemplateBlock; chosen: PlanEntry[]; onAdd: (e: PlanEntry) => void; onDone: () => void }) {
   const items = useData((s) => s.items).filter((i) => i.status !== "archived");
+  const [kind, setKind] = useState<Kind>("all");
   const taken = new Set(chosen.map(entryKey));
   const Row = ({ entry, title, sub, icon: Icon, nested }: { entry: PlanEntry; title: string; sub?: string; icon?: typeof Plus; nested?: boolean }) => {
     const on = taken.has(entryKey(entry));
@@ -197,6 +199,9 @@ function Picker({ block, chosen, onAdd, onDone }: { block: TemplateBlock; chosen
         <DrawerDescription>Добавить в блок</DrawerDescription>
         <DrawerTitle>{BLOCK_META[block].title}</DrawerTitle>
       </DrawerHeader>
+      <div className="shrink-0 pb-2">
+        <KindFilter items={items} value={kind} onChange={setKind} />
+      </div>
       <div className="-mx-2 min-h-0 flex-1 overflow-y-auto">
         {items.length === 0 ? (
           <div className="space-y-3 px-2 py-6 text-center text-sm text-muted">
@@ -208,7 +213,7 @@ function Picker({ block, chosen, onAdd, onDone }: { block: TemplateBlock; chosen
             </Button>
           </div>
         ) : (
-          items.map((item) => (
+          items.filter((i) => kind === "all" || i.type === kind).map((item) => (
             <div key={item.id}>
               <Row entry={{ itemId: item.id }} title={item.title} sub={item.sections?.length ? "вся песня" : undefined} icon={TYPE_ICON[item.type]} />
               {item.sections?.map((s) => (

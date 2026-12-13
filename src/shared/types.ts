@@ -162,10 +162,10 @@ export const BLOCK_META: Record<BlockKind, { icon: string; title: string; hint: 
 };
 
 export const TYPE_META: Record<ItemType, { icon: string; title: string }> = {
-  technique: { icon: "⚡", title: "Техника" },
+  technique: { icon: "⚡", title: "Упражнение" },
   song: { icon: "🎵", title: "Произведение" },
   lick: { icon: "〰️", title: "Лик" },
-  theory: { icon: "🎼", title: "Теория" },
+  theory: { icon: "🎼", title: "Урок" },
 };
 
 export const STATUS_META: Record<ItemStatus, { title: string }> = {

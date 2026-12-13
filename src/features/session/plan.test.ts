@@ -21,6 +21,14 @@ describe("buildPlan", () => {
     expect(ids(buildPlan({ ...base, items: [make("ex1", "technique")] }, () => 0)).slice(0, 2)).toEqual([["ex1"], ["ex1"]]);
   });
 
+  it("repeats licks and leaves lessons to the user", () => {
+    const make = (id: string, type: string) => ({ id, title: id, type, status: "active", links: [] }) as unknown as Item;
+    const items = [make("ex", "technique"), make("song", "song"), make("lick", "lick"), make("lesson", "theory")];
+    const ids = (list: Item[]) => buildPlan({ ...base, items: list }, () => 0).map((b) => b.entries.map((e) => e.itemId)).slice(0, 3);
+    expect(ids(items)).toEqual([["ex"], ["song"], ["lick"]]);
+    expect(ids([make("lick", "lick")])).toEqual([[], ["lick"], []]);
+  });
+
   it("picks the longest-unplayed by default and a random set when shuffled", () => {
     const items = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, title: `T${i}`, type: "technique", status: "active", links: [], sections: [] }) as unknown as Item);
     const input = { ...base, items };
@@ -69,7 +77,8 @@ describe("buildPlan", () => {
     expect(plan[0].entries).toEqual([{ itemId: "wu-video" }]);
     expect(plan[0].minutes).toBe(15);
     expect(plan[1].entries).toEqual([{ itemId: "song-tech-diff", sectionId: "intro" }, { itemId: "tech-3nps" }]);
-    expect(plan[2].entries.map((e) => e.itemId)).toEqual(["th-penta5", "th-modes"]);
+    // Lessons (the "theory" of the starter library) are not planned by themselves.
+    expect(plan[2].entries.map((e) => e.itemId)).toEqual(["tech-gilbert-skip"]);
     expect(plan[3].improv?.key).toBeTruthy();
   });
   it("never plans warm-up material into the other blocks", () => {

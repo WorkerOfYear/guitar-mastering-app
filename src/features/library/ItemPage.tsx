@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Dumbbell, Pencil, SearchX, Trash2 } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
+import { Check, ChevronDown, Pencil, SearchX, Trash2, type LucideIcon } from "lucide-react";
 import { Badge, Button, Card, Input, Toggle } from "@/components/ui";
 import { TYPE_ICON } from "@/components/ui/icons";
-import { isExercise, isMastered, masteredPatch } from "@/lib/library";
+import { isExercise, isMastered, KINDS, kindOf, kindPatch, masteredPatch, TOPICS, topicOf } from "@/lib/library";
 import { ItemBlocks } from "./ItemBlocks";
 import { useData } from "@/store/data";
-import { TYPE_META } from "@/shared/types";
 
 export function ItemPage() {
   const { id } = useParams();
@@ -23,17 +23,32 @@ export function ItemPage() {
       </div>
     );
   const exercise = isExercise(item);
-  const TypeIcon = exercise ? Dumbbell : TYPE_ICON[item.type];
+  const kind = kindOf(item.type);
 
   const update = (patch: Parameters<typeof data.updateItem>[1]) => data.updateItem(item.id, patch);
 
   return (
     <div className="space-y-3 pt-2">
       <div className="flex flex-wrap gap-1.5">
-        <Badge variant="soft">
-          <TypeIcon /> {exercise ? "Упражнение" : TYPE_META[item.type].title}
-        </Badge>
-        {item.category && <Badge>{item.category}</Badge>}
+        <PickBadge
+          label="Вид"
+          icon={TYPE_ICON[item.type]}
+          value={item.type}
+          title={kind.title}
+          options={KINDS.map((k) => ({ value: k.type, title: k.title, icon: TYPE_ICON[k.type] }))}
+          onPick={(type) => update(kindPatch(item, type))}
+        />
+        {item.type === "theory" ? (
+          <PickBadge
+            label="Тема"
+            value={topicOf(item) ?? ""}
+            title={topicOf(item) ?? "Без темы"}
+            options={[...TOPICS, ""].map((t) => ({ value: t, title: t || "Без темы" }))}
+            onPick={(t) => update({ category: t || undefined })}
+          />
+        ) : (
+          item.category && <Badge>{item.category}</Badge>
+        )}
       </div>
       {/* Plain text until the pencil is tapped — a stray tap shouldn't open the keyboard. */}
       {editTitle ? (
@@ -55,10 +70,9 @@ export function ItemPage() {
         </div>
       )}
 
-
       <ItemBlocks item={item} />
 
-      {/* Only pieces get the "learned" mark; exercises are practised, not finished. */}
+      {/* Only pieces get the "learned" mark; the rest is practised, not finished. */}
       {!exercise && (
         <Card className="py-1">
           <Toggle label="Произведение разобрано" checked={isMastered(item)} onChange={(on) => update(masteredPatch(item, on))} />
@@ -83,9 +97,53 @@ export function ItemPage() {
         </div>
       ) : (
         <Button variant="destructive-ghost" onClick={() => setConfirmDelete(true)} className="w-full">
-          <Trash2 className="size-4" /> {exercise ? "Удалить упражнение" : "Удалить произведение"}
+          <Trash2 className="size-4" /> Удалить {kind.title.toLowerCase()}
         </Button>
       )}
     </div>
+  );
+}
+
+/** A badge that opens a short list to change what it says. */
+function PickBadge<T extends string>({
+  label,
+  icon: Icon,
+  value,
+  title,
+  options,
+  onPick,
+}: {
+  label: string;
+  icon?: LucideIcon;
+  value: T;
+  title: string;
+  options: { value: T; title: string; icon?: LucideIcon }[];
+  onPick: (v: T) => void;
+}) {
+  return (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger asChild>
+        <button type="button" aria-label={`${label}: ${title}. Изменить`} className="-my-1.5 rounded-full py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+          <Badge variant="soft">
+            {Icon && <Icon />} {title} <ChevronDown className="opacity-60" />
+          </Badge>
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="start" sideOffset={2} className="z-50 min-w-48 rounded-2xl border border-line bg-surface p-1.5 text-fg shadow-xl">
+          {options.map((o) => (
+            <DropdownMenu.Item
+              key={o.value}
+              onSelect={() => o.value !== value && onPick(o.value)}
+              className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-sm outline-none data-[highlighted]:bg-surface-2"
+            >
+              {o.icon && <o.icon className="size-4 shrink-0 text-accent" />}
+              <span className="flex-1">{o.title}</span>
+              {o.value === value && <Check className="size-4 shrink-0 text-accent" />}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }

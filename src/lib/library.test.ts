@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { addBlockPatch, blocksOf, isMastered, masteredPatch, materialsOf, nthOf, removeBlockAtPatch, removeBlockPatch, sameVideo, scoresOf, withScorePatch, tabOf, videosOf, videosPatch } from "./library";
+import { addBlockPatch, blocksOf, isMastered, masteredPatch, materialsOf, nthOf, removeBlockAtPatch, removeBlockPatch, sameVideo, scoresOf, withScorePatch, defaultTitle, isExercise, kindPatch, topicOf, videosOf, videosPatch } from "./library";
 import type { Item } from "@/shared/types";
 
 const item = (p: Partial<Item>): Item => ({ id: "a", type: "technique", title: "A", status: "active", links: [], createdAt: 0, ...p });
 
 describe("library", () => {
   it("splits songs from exercises", () => {
-    expect(tabOf(item({ type: "song" }))).toBe("pieces");
-    for (const type of ["technique", "lick", "theory"] as const) expect(tabOf(item({ type }))).toBe("exercises");
+    expect(isExercise(item({ type: "song" }))).toBe(false);
+    for (const type of ["technique", "lick", "theory"] as const) expect(isExercise(item({ type }))).toBe(true);
   });
 
   it("a piece is mastered only when every section is", () => {
@@ -155,5 +155,27 @@ describe("several notes", () => {
     expect(materialsOf(it2)).toContain("score");
     // An exercise lists each kind once, however many blocks of it there are.
     expect(materialsOf({ ...it2, type: "technique", video: { youtubeId: "aaaaaaaaaaa" }, moreVideos: [{ youtubeId: "bbbbbbbbbbb" }], blocks: ["video", "video", "score", "score"] })).toEqual(["video", "score"]);
+  });
+});
+
+describe("kinds", () => {
+  it("changing the kind keeps the card's blocks", () => {
+    const song = item({ type: "song", video: { youtubeId: "a" }, notes: "n" });
+    const lick = { ...song, ...kindPatch(song, "lick") };
+    expect(lick.type).toBe("lick");
+    expect(blocksOf(lick)).toEqual(blocksOf(song));
+  });
+
+  it("a lesson's topic goes away with the lesson, any other category stays", () => {
+    const lesson = item({ type: "theory", category: "Импровизация" });
+    expect(topicOf(lesson)).toBe("Импровизация");
+    expect({ ...lesson, ...kindPatch(lesson, "technique") }.category).toBeUndefined();
+    const warm = item({ type: "technique", category: "Разминка" });
+    expect({ ...warm, ...kindPatch(warm, "lick") }.category).toBe("Разминка");
+  });
+
+  it("numbers untitled items within their kind", () => {
+    expect(defaultTitle([item({ type: "lick" }), item({ type: "song" })], "lick")).toBe("Лик 2");
+    expect(defaultTitle([], "theory")).toBe("Урок 1");
   });
 });

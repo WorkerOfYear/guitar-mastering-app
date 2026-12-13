@@ -1,24 +1,33 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { LoaderCircle, Plus } from "lucide-react";
-import { Button, Input, Textarea } from "@/components/ui";
+import { Button, Chip, Input, Textarea } from "@/components/ui";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { DEFAULT_BOARD, TheoryPicker } from "@/components/fretboard/TheoryPicker";
-import { BlockPicker, BlockShell } from "./blocks";
+import { TYPE_ICON } from "@/components/ui/icons";
+import { BlockPicker, BlockShell, EXERCISE_BLOCKS, PIECE_BLOCKS } from "./blocks";
 import { MetronomeBlock } from "./ItemBlocks";
 import { FORM_REPEAT, ScoreFields, VideoField, formBlockTitle, useFormBlocks } from "./newItemParts";
-import { defaultExerciseTitle, nthOf, videosPatch } from "@/lib/library";
+import { defaultTitle, KINDS, kindOf, nthOf, TOPICS, videosPatch } from "@/lib/library";
 import { saveTabFile } from "@/lib/tabFiles";
-import { fileTitle, youtubeTitle } from "@/lib/titles";
+import { fileTitle, songQuery, youtubeTitle } from "@/lib/titles";
 import { choiceOf, theoryView } from "@/music/theoryView";
 import { useData } from "@/store/data";
-import type { BlockId, Item, TheoryLink } from "@/shared/types";
+import type { BlockId, Item, ItemType, TheoryLink } from "@/shared/types";
 
-/** An exercise is put together from blocks; each one is set up right here, or later on its card. */
-export function NewExercisePage() {
+/**
+ * A new item of any kind, put together from blocks; each one is set up right here, or later on its card.
+ * The kind can be switched at any time: what is filled in stays.
+ */
+export function NewItemPage() {
   const { items, addItem, updateItem } = useData();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [kind, setKind] = useState<ItemType>(KINDS.find((k) => k.type === params.get("kind"))?.type ?? "technique");
+  const [topic, setTopic] = useState<string | null>(null);
+  const piece = kind === "song";
+  const from = piece ? PIECE_BLOCKS : EXERCISE_BLOCKS;
   const [title, setTitle] = useState("");
   const [videoTitle, setVideoTitle] = useState<string | null>(null);
   const [tabFile, setTabFile] = useState<File | null>(null);
@@ -45,13 +54,15 @@ export function NewExercisePage() {
     return () => ctl.abort();
   }, [video?.youtubeId]);
 
-  // Left untitled: the video's title, the notes file's name, the scale or chord on the neck, else "Упражнение N".
+  // Left untitled: the video's title, the notes file's name, the scale or chord on the neck, else "Упражнение N", "Лик N".
   const suggestion =
     (video && videoTitle) ||
     (has("score") && tabFile && fileTitle(tabFile.name)) ||
-    (has("board") && theoryView(choiceOf(board)).title) ||
-    defaultExerciseTitle(items);
+    (has("board") && !piece && theoryView(choiceOf(board)).title) ||
+    defaultTitle(items, kind);
   const finalTitle = title.trim() || suggestion;
+  // A piece's video says who plays what; otherwise search by the title.
+  const query = piece && video && videoTitle ? songQuery(videoTitle) : finalTitle;
 
   const create = async () => {
     if (videoError) return;
@@ -59,16 +70,18 @@ export function NewExercisePage() {
     try {
       const fields: Partial<Item> = {
         ...(videoLinks.videos.length ? videosPatch(videoLinks.videos) : {}),
-        ...(has("board") ? { theory: board } : {}),
-        ...(has("metronome") ? tempo : {}),
+        ...(has("board") && !piece ? { theory: board } : {}),
+        ...(has("metronome") && !piece ? tempo : {}),
         ...(has("notes") ? { notes } : {}),
       };
       const id = addItem({
         title: finalTitle,
-        // Exercises no longer have kinds (technique, lick, theory); new ones are all "technique".
-        type: "technique",
+        type: kind,
+        // No queue/active choice: what gets played is set in the plan builder.
         status: "active",
-        blocks: form.finalBlocks(),
+        blocks: form.finalBlocks().filter((b) => from.includes(b)),
+        ...(piece ? { sections: [] } : {}),
+        ...(kind === "theory" && topic ? { category: topic } : {}),
         links: videoLinks.links,
         ...fields,
       });
@@ -94,7 +107,15 @@ export function NewExercisePage() {
       case "score":
         return (
           <div className="space-y-3">
-            <ScoreFields file={tabFile} onFile={setTabFile} query={finalTitle} auto={false} />
+            <ScoreFields
+              // A piece's notes are usually found on the web, an exercise's come from a file.
+              key={piece ? "piece" : "other"}
+              file={tabFile}
+              onFile={setTabFile}
+              query={query}
+              auto={piece && !!(video && videoTitle)}
+              initialMode={piece ? "search" : "file"}
+            />
           </div>
         );
       case "board":
@@ -108,25 +129,45 @@ export function NewExercisePage() {
       case "notes":
         return (
           <div>
-            <Textarea autoFocus value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Мысли по поводу упражнения" />
+            <Textarea autoFocus value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Мысли: что запомнить, что не выходит" />
           </div>
         );
       case "recorder":
-        return <p className="text-sm text-muted">Кнопка «Записать игру» появится на занятии и в карточке упражнения — записи можно будет послушать потом.</p>;
+        return <p className="text-sm text-muted">Кнопка «Записать игру» появится на занятии и в карточке — записи можно будет послушать потом.</p>;
     }
   };
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Новое упражнение" />
+      <PageHeader title={kindOf(kind).fresh} />
+      <div role="group" aria-label="Вид" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        {KINDS.map((k) => {
+          const Icon = TYPE_ICON[k.type];
+          return (
+            <Chip key={k.type} active={kind === k.type} onClick={() => setKind(k.type)} className="px-3">
+              <Icon /> {k.title}
+            </Chip>
+          );
+        })}
+      </div>
       <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={suggestion} aria-label="Название" />
-      {blocks.map((id, i) => (
+      {kind === "theory" && (
+        <div role="group" aria-label="Тема урока" className="flex flex-wrap items-center gap-1.5">
+          <span className="px-1 text-sm text-muted">Тема</span>
+          {TOPICS.map((t) => (
+            <Chip key={t} active={topic === t} onClick={() => setTopic(topic === t ? null : t)} className="px-3 py-1.5 text-xs">
+              {t}
+            </Chip>
+          ))}
+        </div>
+      )}
+      {blocks.map((id, i) => from.includes(id) && (
         <BlockShell key={`${id}:${nthOf(blocks, i)}`} id={id} title={formBlockTitle(blocks, i)} onRemove={() => form.removeAt(i)}>
           {body(id, i)}
         </BlockShell>
       ))}
-      {!blocks.length && <p className="px-1 text-sm text-muted">Собери упражнение из блоков — добавь то, что нужно:</p>}
-      <BlockPicker have={blocks} onAdd={form.add} repeat={FORM_REPEAT} />
+      {!blocks.length && <p className="px-1 text-sm text-muted">Собери карточку из блоков — добавь то, что нужно:</p>}
+      <BlockPicker from={from} have={blocks} onAdd={form.add} repeat={FORM_REPEAT} />
       <Button size="lg" disabled={videoError || busy} onClick={() => void create()} className="w-full">
         {busy ? <LoaderCircle className="animate-spin" /> : <Plus />} Создать
       </Button>

@@ -67,12 +67,13 @@ export function buildPlan(input: PlanInput, rnd = Math.random): PlanBlock[] {
   const warmupItems = live.filter((i) => i.warmup);
 
   // Warm-up material (category "Разминка") is only ever played in the warm-up, even when switched off there.
-  let study = live.filter((i) => !i.warmup && i.category !== WARMUP_CATEGORY);
+  // Lessons are watched when one wants to; only the user puts them into a plan.
+  let study = live.filter((i) => !i.warmup && i.category !== WARMUP_CATEGORY && i.type !== "theory");
   let warmup: PlanEntry[] = warmupItems.map((i) => ({ itemId: i.id }));
   if (!warmup.length) {
-    // Nothing is marked as a warm-up (the app's own items never are): warm up with one exercise, not a song.
+    // Nothing is marked as a warm-up (the app's own items never are): warm up with one exercise, not a song or a lick.
     const pick = study
-      .filter((i) => i.type !== "song" && i.status !== "queue")
+      .filter((i) => i.type === "technique" && i.status !== "queue")
       .map((i): PlanEntry => ({ itemId: i.id }))
       .sort(order)[0];
     if (pick) {
@@ -82,8 +83,9 @@ export function buildPlan(input: PlanInput, rnd = Math.random): PlanBlock[] {
       if (others.some((i) => i.status !== "queue")) study = others;
     }
   }
-  const activeUnits = study
-    .filter((i) => i.status === "active")
+  // Licks are kept alive by repeating them, so they go to "review"; with nothing else to study, they are studied.
+  const main = study.filter((i) => i.type !== "lick" && i.status === "active");
+  const activeUnits = (main.length ? main : study.filter((i) => i.status === "active"))
     .flatMap((i) => units(i, "active"))
     .sort(order);
   // Songs are the goal: one slot always goes to a song section when one is in progress.
@@ -92,7 +94,7 @@ export function buildPlan(input: PlanInput, rnd = Math.random): PlanBlock[] {
   const fresh = song ? [song, ...activeUnits.filter((e) => e !== song)].slice(0, practice.maxNew).sort(order) : activeUnits.slice(0, practice.maxNew);
 
   const reviewCount = Math.max(1, Math.floor(practice.blocks.review / practice.minutesPerReview));
-  const rotation = study.filter((i) => i.status !== "queue").flatMap((i) => units(i, "rotation"));
+  const rotation = study.filter((i) => i.status !== "queue").flatMap((i) => [...units(i, "rotation"), ...(main.length && i.type === "lick" ? units(i, "active") : [])]);
   const pinned = rotation.filter((e) => items.find((i) => i.id === e.itemId)?.pinned).sort(order);
   const rest = rotation.filter((e) => !pinned.includes(e)).sort(order);
   let review = [...pinned, ...rest].slice(0, reviewCount);

@@ -1,18 +1,19 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { m } from "motion/react";
-import { Check, ChevronRight, Dumbbell, Inbox, Pin, Plus } from "lucide-react";
-import { Button, Card, Chip, Progress, Segmented } from "@/components/ui";
+import { Check, ChevronRight, Inbox, Pin, Plus } from "lucide-react";
+import { Button, Card, Chip, Progress } from "@/components/ui";
 import { TYPE_ICON, IconTile } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { cleanBpm, targetBpm } from "@/lib/progress";
 import { localDate } from "@/lib/date";
-import { blocksOf, isMastered, tabOf, type LibraryTab } from "@/lib/library";
+import { blocksOf, isMastered, KINDS, TOPICS, topicOf } from "@/lib/library";
 import { BLOCK_META } from "./blocks";
+import { KindFilter, type Kind } from "./KindFilter";
 import { useData } from "@/store/data";
 import type { Item } from "@/shared/types";
 
-/** Under the title: just what the item is made of ("Видео · Гриф · Метроном"); nothing when it has no blocks yet. */
-const subtitle = (item: Item) => blocksOf(item).map((b) => BLOCK_META[b].title).join(" · ");
+/** Under the title: a lesson's topic and what the item is made of ("Видео · Гриф · Метроном"). */
+const subtitle = (item: Item, topic = true) => [topic && topicOf(item), ...new Set(blocksOf(item).map((b) => BLOCK_META[b].title))].filter(Boolean).join(" · ");
 
 type Filter = "all" | "open" | "done";
 const FILTERS: { value: Filter; label: string }[] = [
@@ -21,14 +22,17 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "done", label: "Разобрано" },
 ];
 
-/** Two shelves: exercises and pieces. Pieces carry the user's own "Разобрано" mark; the planner decides what goes into a session. */
+/**
+ * One list of everything, narrowed by kind. Pieces carry the user's own "Разобрано" mark and can be filtered by it;
+ * lessons come grouped by topic.
+ */
 export function LibraryPage() {
   const { items: all, log } = useData();
   const today = localDate();
   const [params, setParams] = useSearchParams();
-  const tab: LibraryTab = params.get("tab") === "pieces" ? "pieces" : "exercises";
-  const pieces = tab === "pieces";
-  // Exercises are just a list; only pieces are marked learned and filtered by it.
+  const kind: Kind = KINDS.find((k) => k.type === params.get("kind"))?.type ?? "all";
+  const pieces = kind === "song";
+  // Only pieces are marked learned and filtered by it.
   const filter = (pieces && ["open", "done"].includes(params.get("show") ?? "") ? params.get("show") : "all") as Filter;
   const setQuery = (patch: Record<string, string | null>) =>
     setParams(
@@ -40,33 +44,29 @@ export function LibraryPage() {
       { replace: true },
     );
 
-  const shelf = all.filter((i) => tabOf(i) === tab && i.status !== "archived" && !i.warmup);
+  const live = all.filter((i) => i.status !== "archived" && !i.warmup);
+  const shelf = live.filter((i) => kind === "all" || i.type === kind);
   const doneCount = shelf.filter(isMastered).length;
   const items = shelf.filter((i) => (filter === "all" ? true : filter === "done" ? isMastered(i) : !isMastered(i)));
 
-  // Small and quiet: the open tab already says what gets added.
+  // Small and quiet; the form starts with the kind being looked at.
   const addButton = (
     <Button asChild variant="secondary" size="sm" className="h-9 gap-1 px-3 hover:bg-accent/15 hover:text-accent">
-      <Link to={pieces ? "/library/new/piece" : "/library/new/exercise"}>
-        <Plus className="size-4" /> {pieces ? "Произведение" : "Упражнение"}
+      <Link to={kind === "all" ? "/library/new" : `/library/new?kind=${kind}`}>
+        <Plus className="size-4" /> Добавить
       </Link>
     </Button>
   );
-  const tabs = (
-    <Segmented
-      value={tab}
-      onChange={(v) => setQuery({ tab: v === "pieces" ? v : null, show: null })}
-      options={[
-        { value: "exercises", label: "Упражнения" },
-        { value: "pieces", label: "Произведения" },
-      ]}
-    />
-  );
+  // Lessons are looked up by what they are about.
+  const groups: { title?: string; items: Item[] }[] =
+    kind === "theory" && items.some(topicOf)
+      ? [...TOPICS, undefined].map((t) => ({ title: t ?? "Без темы", items: items.filter((i) => topicOf(i) === t) })).filter((g) => g.items.length)
+      : [{ items }];
 
   return (
     <div className="space-y-3">
       <PageHeader title="Библиотека" action={addButton} />
-      {tabs}
+      <KindFilter items={live} value={kind} onChange={(v) => setQuery({ kind: v === "all" ? null : v, show: null })} />
       {pieces && shelf.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex gap-2">
@@ -84,26 +84,29 @@ export function LibraryPage() {
       {items.length === 0 ? (
         <div className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted">
           <Inbox className="size-10 opacity-50" />
-          {shelf.length ? "Ничего подходящего" : tab === "pieces" ? "Произведений пока нет" : "Упражнений пока нет"}
+          {shelf.length ? "Ничего подходящего" : live.length ? "Здесь пока пусто" : "Библиотека пока пуста"}
         </div>
       ) : (
-        <div className="space-y-2">
-          {items.map((item, i) => {
+        groups.map((g) => (
+        <div key={g.title ?? "all"} className="space-y-2">
+          {g.title && <h2 className="px-1 pt-1 text-xs font-medium text-muted">{g.title}</h2>}
+          {g.items.map((item, i) => {
             // Tempo progress is for later; for now only pieces show it.
-            const clean = pieces ? cleanBpm(log, { itemId: item.id }, today) : null;
-            const target = pieces ? targetBpm(item) : null;
-            const mastered = pieces && isMastered(item);
+            const piece = item.type === "song";
+            const clean = piece ? cleanBpm(log, { itemId: item.id }, today) : null;
+            const target = piece ? targetBpm(item) : null;
+            const mastered = piece && isMastered(item);
             return (
               <m.div key={item.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 10) * 0.03 }}>
                 <Link to={`/library/${item.id}`} className="block">
                   <Card className="flex items-center gap-3 p-3 transition-transform active:scale-[0.99]">
-                    <IconTile icon={tabOf(item) === "exercises" ? Dumbbell : TYPE_ICON[item.type]} />
+                    <IconTile icon={TYPE_ICON[item.type]} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1 truncate font-semibold">
                         {item.pinned && <Pin className="size-3.5 shrink-0 text-accent" />}
                         <span className="truncate">{item.title}</span>
                       </div>
-                      {subtitle(item) && <div className="truncate text-xs text-muted">{subtitle(item)}</div>}
+                      {subtitle(item, !g.title) && <div className="truncate text-xs text-muted">{subtitle(item, !g.title)}</div>}
                       {target ? <Progress className="mt-2 h-1.5" value={((clean ?? 0) / target) * 100} /> : null}
                     </div>
                     {target ? (
@@ -120,6 +123,7 @@ export function LibraryPage() {
             );
           })}
         </div>
+        ))
       )}
     </div>
   );

@@ -11,7 +11,7 @@ import { parseVideo } from "@/lib/videoLink";
 import { withScheme } from "@/lib/youtubeLink";
 import type { BlockId, VideoLink } from "@/shared/types";
 
-// Pieces of the "new exercise" and "new piece" forms.
+// Parts of the new item's form.
 
 /** Checks a picked file's size before taking it. */
 export const pickFile = (max: number, set: (f: File) => void, tooBig: string) => (f: File) => (f.size > max ? toast.error(tooBig) : set(f));

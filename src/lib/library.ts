@@ -1,4 +1,4 @@
-import type { BlockId, Item, ScoreSet, VideoLink } from "@/shared/types";
+import type { BlockId, Item, ScoreSet, VideoLink, ItemType } from "@/shared/types";
 
 /** All of an item's videos, in order. */
 export const videosOf = (item: Pick<Item, "video" | "moreVideos">): VideoLink[] => (item.video ? [item.video, ...(item.moreVideos ?? [])] : (item.moreVideos ?? []));
@@ -40,11 +40,29 @@ export function withScorePatch(item: Item, setId: string, patch: Partial<Item>):
   return { ...item, moreScores: (item.moreScores ?? []).map((s) => (s.id === setId ? { ...s, ...own } : s)) };
 }
 
-export type LibraryTab = "exercises" | "pieces";
+/**
+ * The library's kinds, by what one does with an item: a piece is learned to the end, an exercise is repeated,
+ * a lick goes into one's improvisation, a lesson (stored as "theory") is watched and come back to.
+ */
+export const KINDS: { type: ItemType; title: string; many: string; fresh: string }[] = [
+  { type: "song", title: "Произведение", many: "Произведения", fresh: "Новое произведение" },
+  { type: "technique", title: "Упражнение", many: "Упражнения", fresh: "Новое упражнение" },
+  { type: "lick", title: "Лик", many: "Лики", fresh: "Новый лик" },
+  { type: "theory", title: "Урок", many: "Уроки", fresh: "Новый урок" },
+];
+export const kindOf = (type: ItemType) => KINDS.find((k) => k.type === type) ?? KINDS[1];
 
-/** Songs are "pieces"; everything else is an exercise. */
-export const tabOf = (item: Item): LibraryTab => (item.type === "song" ? "pieces" : "exercises");
-export const isExercise = (item: Item) => tabOf(item) === "exercises";
+/** What a lesson is about, kept in its `category`. */
+export const TOPICS = ["Теория", "Импровизация", "Техника"];
+export const topicOf = (item: Item) => (item.type === "theory" && item.category && TOPICS.includes(item.category) ? item.category : undefined);
+
+/** Only pieces differ in how they are built and played; licks and lessons work like exercises. */
+export const isExercise = (item: Pick<Item, "type">) => item.type !== "song";
+
+/** The edit that turns an item into another kind. Its blocks are written down, so nothing on the card changes. */
+export function kindPatch(item: Item, type: ItemType): Partial<Item> {
+  return { type, blocks: blocksOf(item), ...(topicOf(item) && type !== "theory" ? { category: undefined } : {}) };
+}
 
 /** "Разобрано" is the user's own mark: the item (or every section of a piece) is in rotation. */
 export function isMastered(item: Item): boolean {
@@ -199,5 +217,5 @@ export function shownText(item: Item): { description?: string; notes?: string } 
   return hasBlock(item, "notes") ? { notes: item.notes || item.description } : {};
 }
 
-/** A name for an exercise left untitled: "Упражнение 7". */
-export const defaultExerciseTitle = (items: Item[]) => `Упражнение ${items.filter(isExercise).length + 1}`;
+/** A name for an item left untitled: "Упражнение 7", "Лик 2". */
+export const defaultTitle = (items: Item[], type: ItemType) => `${kindOf(type).title} ${items.filter((i) => i.type === type).length + 1}`;
