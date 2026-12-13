@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { useData } from "@/store/data";
 import { useFree } from "@/store/free";
 import { useSession } from "@/store/session";
+import { StringDivider } from "./StringDivider";
 import { BLOCK_META, type PlanBlock, type SavedPlan } from "@/shared/types";
 
 export function TodayPage() {
@@ -88,11 +89,7 @@ function MyPlans({ plans, onStart }: { plans: SavedPlan[]; onStart: (plan: PlanB
         <>
           <RandomPlanCard open={open === RANDOM} onToggle={() => setOpen(open === RANDOM ? null : RANDOM)} onStart={(plan) => onStart(plan)} />
           {/* A quiet line between the random plan and the hand-made ones. */}
-          <div className="flex items-center gap-3 px-1 pt-1 text-xs text-muted">
-            <span className="h-px flex-1 bg-line" />
-            мои планы
-            <span className="h-px flex-1 bg-line" />
-          </div>
+          <StringDivider>мои планы</StringDivider>
         </>
       )}
       {!plans.length && (

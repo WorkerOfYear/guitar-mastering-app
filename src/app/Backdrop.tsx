@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { pluckEnergy, stringPath, type Pluck } from "@/lib/pluck";
 
 // The app's background: faint strings and frets across the top of the screen, fading out downwards,
 // over a soft accent glow. Fixed behind everything, never in the way of taps.
@@ -14,32 +15,6 @@ const FRETS = Array.from({ length: 11 }, (_, n) => 12 + (376 * (1 - 0.88 ** n)) 
 // Barely there: the strings show around titles and between cards, so they must not compete with the text.
 const REST_OPACITY = 0.045;
 const FRET_OPACITY = 0.03;
-/** How long a pluck rings, seconds (amplitude falls by e each DECAY) */
-const DECAY = 0.45;
-/** Visible wobbles per second */
-const WOBBLE = 9;
-
-interface Pluck {
-  /** Where along the string, in board units */
-  at: number;
-  /** Size of the swing, board units */
-  amp: number;
-  start: number;
-}
-
-/** A plucked string's shape: a triangle peaking at the pluck, swinging and dying away. */
-function path(y: number, p: Pluck | null, now: number) {
-  if (!p) return `M0 ${y} L${W} ${y}`;
-  const t = (now - p.start) / 1000;
-  const swing = p.amp * Math.exp(-t / DECAY) * Math.cos(2 * Math.PI * WOBBLE * t);
-  const pts: string[] = [];
-  for (let i = 0; i <= 40; i++) {
-    const x = (i / 40) * W;
-    const shape = x < p.at ? x / p.at : (W - x) / (W - p.at);
-    pts.push(`${x.toFixed(1)} ${(y + swing * shape).toFixed(2)}`);
-  }
-  return `M${pts.join(" L")}`;
-}
 
 export function Backdrop() {
   const lines = useRef<(SVGPathElement | null)[]>([]);
@@ -59,10 +34,10 @@ export function Backdrop() {
         const p = plucks[s];
         const el = lines.current[s];
         if (!el) return;
-        const energy = p ? Math.exp(-(now - p.start) / 1000 / DECAY) : 0;
+        const energy = p ? pluckEnergy(p, now) : 0;
         if (p && energy < 0.02) plucks[s] = null;
         else if (p) ringing = true;
-        el.setAttribute("d", path(stringY(s), plucks[s], now));
+        el.setAttribute("d", stringPath(stringY(s), W, plucks[s], now));
         // A ringing string shows a little more, then fades back with its swing.
         el.setAttribute("stroke-opacity", String(REST_OPACITY + 0.18 * energy * Math.min(1, Math.abs(p?.amp ?? 0) / 4)));
       });
@@ -112,7 +87,7 @@ export function Backdrop() {
               ref={(el) => {
                 lines.current[s] = el;
               }}
-              d={path(stringY(s), null, 0)}
+              d={stringPath(stringY(s), W, null, 0)}
               strokeOpacity={REST_OPACITY}
               strokeWidth={0.6 + s * 0.3}
               vectorEffect="non-scaling-stroke"
