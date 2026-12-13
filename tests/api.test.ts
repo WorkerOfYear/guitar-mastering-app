@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.stubEnv("DATA_DIR", dataDir);
   vi.stubEnv("APP_PASSWORD", "secret-password");
   vi.stubEnv("TELEGRAM_BOT_TOKEN", TOKEN);
-  vi.stubEnv("SITE_URL", "https://guitar.test");
+  vi.stubEnv("PUBLIC_URL", "https://guitar.test");
   auth = issueToken();
   vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
     const body = JSON.parse(init.body);
@@ -178,7 +178,7 @@ describe("/api/video", () => {
     const link = (await (await media.video(req("/api/video?ig=DejleJDxYHu&save=song-1&link=1"))).json()) as { url: string };
     expect(calls).toHaveLength(1);
     expect(link.url).toMatch(/^\/api\/stream\?key=song-1%3Aig%3ADejleJDxYHu&exp=\d+&sig=/);
-    const server = http.createServer((rq, rs) => media.stream(rq, rs, new URL(rq.url ?? "/", "http://x"), {}));
+    const server = http.createServer((rq, rs) => media.stream(rq, rs, new URL(rq.url ?? "/", "http://x")));
     await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
     try {
       const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -200,7 +200,7 @@ describe("/api/stream", () => {
     const size = 1024 * 1024 + 500;
     vi.stubGlobal("fetch", async () => new Response(new Uint8Array(size), { headers: { "Content-Type": "video/mp4" } }));
     const { url } = (await (await media.video(req("/api/video?ig=DejleJDxYHu&save=song-9&link=1"))).json()) as { url: string };
-    const server = http.createServer((rq, rs) => media.stream(rq, rs, new URL(rq.url ?? "/", "http://x"), {}));
+    const server = http.createServer((rq, rs) => media.stream(rq, rs, new URL(rq.url ?? "/", "http://x")));
     await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
     try {
       const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}${url}`;
@@ -222,7 +222,7 @@ describe("YouTube videos: downloaded once by the server, played by a signed link
   const path = "/api/video?id=dQw4w9WgXcQ&save=song-1";
 
   async function serveStream() {
-    const server = http.createServer((rq, rs) => media.stream(rq, rs, new URL(rq.url ?? "/", "http://x"), {}));
+    const server = http.createServer((rq, rs) => media.stream(rq, rs, new URL(rq.url ?? "/", "http://x")));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
   }
@@ -330,7 +330,6 @@ describe("YouTube videos: downloaded once by the server, played by a signed link
 
 describe("pointing the bot at the public address", () => {
   beforeEach(() => {
-    vi.stubEnv("SITE_URL", "");
     vi.stubEnv("PUBLIC_URL", "https://stand.example.ts.net");
     vi.stubGlobal("fetch", async (url: string, init?: { body: string }) => {
       sent.push({ method: url.split("/").pop()!, payload: JSON.parse(init!.body) });
@@ -353,12 +352,6 @@ describe("pointing the bot at the public address", () => {
     kvSet("guitar:tg_owner", "42");
     expect((await (await remind.POST(new Request("http://127.0.0.1:8789/api/remind?test=1", { method: "POST", headers: { authorization: `Bearer ${auth}` } }))).json()).sent).toBe(true);
     expect(sent.at(-1)!.payload.reply_markup).toMatchObject({ inline_keyboard: [[{ web_app: { url: "https://other.example.ts.net/" } }]] });
-  });
-  it("opens the app at SITE_URL when it lives elsewhere (production on Vercel)", async () => {
-    vi.stubEnv("SITE_URL", "https://app.example.com");
-    expect(await pointBotAtSite()).toBe("https://app.example.com");
-    expect(sent[0].payload.url).toBe("https://stand.example.ts.net/api/telegram");
-    expect(sent[1].payload.menu_button).toMatchObject({ web_app: { url: "https://app.example.com/" } });
   });
   it("does nothing without a public address", async () => {
     vi.stubEnv("PUBLIC_URL", "");

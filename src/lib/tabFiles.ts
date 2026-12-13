@@ -3,7 +3,7 @@
 // A file saved offline waits in `pending` and goes up with the next sync (flushFiles); files from before the server
 // (only in IndexedDB) go up the same way. Keyed by library item id.
 
-import { API_URL, apiFetch, failure } from "./api";
+import { apiFetch, failure } from "./api";
 
 const DB = "guitar-files";
 const STORE = "tabs";
@@ -267,8 +267,7 @@ export async function instagramVideo(itemId: string, code: string): Promise<{ da
     job = (async () => {
       const r = await apiFetch(`/api/video?ig=${encodeURIComponent(code)}&save=${encodeURIComponent(itemId)}&link=1`);
       if (!r.ok) throw new Error(await failure(r));
-      const { url, updatedAt } = (await r.json()) as { url: string; updatedAt: number };
-      return { url: `${API_URL}${url}`, updatedAt };
+      return (await r.json()) as { url: string; updatedAt: number };
     })().finally(() => linking.delete(key));
     linking.set(key, job);
   }
@@ -301,8 +300,7 @@ export async function youtubeVideo(itemId: string, id: string): Promise<{ url: s
   if (r.status === 202) return { progress: ((await r.json()) as { progress?: VideoProgress }).progress ?? null };
   // 413: longer or bigger than the server takes; the message says which.
   if (!r.ok) throw Object.assign(new Error(await failure(r)), { status: r.status });
-  const { url } = (await r.json()) as { url: string };
-  return { url: `${API_URL}${url}` };
+  return (await r.json()) as { url: string };
 }
 
 /** Drops the item's downloaded copy of this video, when the video is replaced or removed. */

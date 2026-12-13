@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Guitar, LoaderCircle, LogIn } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
-import { API_URL, failure } from "@/lib/api";
+import { failure } from "@/lib/api";
 import { useAuth } from "@/store/auth";
 
 /** The password, once per device: after that the device stays signed in for a year. */
@@ -16,7 +16,7 @@ export function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      const r = await fetch(`${API_URL}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
       if (!r.ok) throw new Error(await failure(r));
       useAuth.getState().setToken(((await r.json()) as { token: string }).token);
     } catch (e) {

@@ -1,6 +1,6 @@
-# Production: everything the app needs on the server — the API (server/api), audio from videos (server/youtube-audio)
-# and scores from MuseScore (server/score-download). One private network: the API reaches the others as audio:8080 and
-# score:8080, only the API is published, on 127.0.0.1:8791 (Tailscale Funnel gives it HTTPS, see README.md).
+# Production: the whole app on the server — Caddy with the built app, the API (server/api), audio from videos
+# (server/youtube-audio) and scores from MuseScore (server/score-download). One private network: the API reaches the others
+# as audio:8080 and score:8080; only Caddy is published, on 127.0.0.1:8791 (Tailscale Funnel gives it HTTPS, see README.md).
 # Data and secrets live in $GUITAR_DIR (default /srv/guitar): data/ (library and files), audio/ (Instagram cookies.txt,
 # optional), score/ (MuseScore login); secrets split so each service sees only its own: .env (the API), audio.env
 # (AUDIO_KEY), score.env (SCORE_KEY, MS_EMAIL, MS_PASSWORD) — the API reads all three. Deployed by up.sh:
@@ -8,6 +8,15 @@
 #   cd server/production && docker compose up -d --force-recreate     # after editing a .env file
 name: guitar
 services:
+  web:
+    image: caddy:2
+    container_name: guitar-web
+    restart: unless-stopped
+    ports: ["127.0.0.1:8791:80"]
+    volumes:
+      # The app's own folder only: the secrets next to it stay out of this container.
+      - ${GUITAR_DIR:-/srv/guitar}/web/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${GUITAR_DIR:-/srv/guitar}/web:/srv:ro
   api:
     image: node:22-alpine
     container_name: guitar-api
@@ -18,7 +27,7 @@ services:
       - { path: "${GUITAR_DIR:-/srv/guitar}/audio.env", required: false }
       - { path: "${GUITAR_DIR:-/srv/guitar}/score.env", required: false }
     environment:
-      PORT: "8791"
+      PORT: "8789"
       HOST: 0.0.0.0
       DATA_DIR: /data
       AUDIO_URL: http://audio:8080
@@ -31,7 +40,6 @@ services:
       NO_PROXY: localhost,127.0.0.1,api,audio,score,web
     command: ["sh", "-c", "until [ -f api.js ]; do sleep 5; done; exec node api.js"]
     networks: [default, egress]
-    ports: ["127.0.0.1:8791:8791"]
     volumes:
       - ${GUITAR_DIR:-/srv/guitar}/api:/srv/api:ro
       - ${GUITAR_DIR:-/srv/guitar}/data:/data

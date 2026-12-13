@@ -1,9 +1,6 @@
-// The app's API on the owner's server (server/api). On the test stand it shares the site's address;
-// the site on Vercel is built with VITE_API_URL pointing at the server.
+// The app's API on the owner's server (server/api), at the same address as the app itself.
 import { tg } from "@/app/telegram";
 import { useAuth } from "@/store/auth";
-
-export const API_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? "").replace(/\/+$/, "");
 
 /** The password token on a website, Telegram's signed launch data inside the Mini App. */
 export function authHeaders(): Record<string, string> {
@@ -25,7 +22,7 @@ export async function failure(r: Response) {
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   let r: Response;
   try {
-    r = await fetch(`${API_URL}${path}`, { ...init, headers: { ...authHeaders(), ...(init.headers as Record<string, string>) } });
+    r = await fetch(path, { ...init, headers: { ...authHeaders(), ...(init.headers as Record<string, string>) } });
   } catch {
     throw Object.assign(new Error("Сервер не отвечает — проверь интернет"), { status: 0 });
   }

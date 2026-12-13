@@ -207,8 +207,8 @@ export const GET = handle(async (req) => {
   return new Response(JSON.stringify({ results, failed }), {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      // Same song, same answer: let Vercel's CDN serve repeats for a day — unless a site failed, then retry next time.
-      "Cache-Control": failed.length ? "no-store" : "public, s-maxage=86400, stale-while-revalidate=604800",
+      // Same song, same answer: the browser keeps it for a day — unless a site failed, then retry next time.
+      "Cache-Control": failed.length ? "no-store" : "public, max-age=86400",
     },
   });
 });

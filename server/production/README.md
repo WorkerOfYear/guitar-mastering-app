@@ -1,9 +1,9 @@
 # Production на своём сервере
 
-Один compose со всем, что нужно приложению: API ([`server/api`](../api/README.md)), звук из видео
+Один compose со всем приложением: сайт (Caddy отдаёт сборку), API ([`server/api`](../api/README.md)), звук из видео
 ([`server/youtube-audio`](../youtube-audio/README.md)) и ноты MuseScore ([`server/score-download`](../score-download/README.md)).
-Сервисы видят друг друга во внутренней сети docker, наружу торчит только API на `127.0.0.1:8791`, а HTTPS даёт Tailscale Funnel.
-Сайт на Vercel ходит к API по адресу из `VITE_API_URL`.
+Сервисы видят друг друга во внутренней сети docker, наружу торчит только Caddy на `127.0.0.1:8791`: он отдаёт сайт, а `/api/*` передаёт в API.
+HTTPS даёт Tailscale Funnel.
 
 ## Папка `/srv/guitar`
 
@@ -14,6 +14,7 @@ score.env    SCORE_KEY=…  MS_EMAIL=…  MS_PASSWORD=…   (MS_* — аккау
 data/        библиотека (guitar.db) и файлы — это и есть все данные, бэкапь её
 audio/       cookies.txt для Instagram, необязательно (README сервера звука)
 score/       вход в MuseScore, создаётся сам
+web/         собранный сайт, кладёт up.sh
 api/         собранный API, кладёт up.sh
 ```
 
@@ -24,8 +25,7 @@ APP_PASSWORD=придумай-длинный-пароль    # смена пар
 TAVILY_API_KEY=…      # необязательно: ноты MuseScore в поиске табов
 # Бот (необязательно):
 TELEGRAM_BOT_TOKEN=…
-SITE_URL=https://<сайт на vercel>      # что открывает кнопка бота
-PUBLIC_URL=https://<адрес API>         # куда Telegram шлёт сообщения
+PUBLIC_URL=https://<адрес сайта>       # что открывает кнопка бота и куда Telegram шлёт сообщения
 TIMEZONE=Asia/Novosibirsk
 REMIND_HOUR=19
 ```
@@ -39,8 +39,10 @@ git checkout main && git pull && bash server/production/up.sh      # → OK: pro
 tailscale funnel --bg 8791                                          # один раз: https://<машина>.<сеть>.ts.net
 ```
 
-Потом в Vercel → проект → Settings → Environment Variables: `VITE_API_URL=https://<машина>.<сеть>.ts.net` и Redeploy.
-Бот: в `.env` задай `TELEGRAM_BOT_TOKEN`, `SITE_URL`, `PUBLIC_URL`, затем в приложении
+Если на этой же машине работает стенд, адрес без порта уже занят им — возьми другой порт:
+`tailscale funnel --bg --https=8443 8791`, адрес будет `https://<машина>.<сеть>.ts.net:8443`.
+
+Бот: в `.env` задай `TELEGRAM_BOT_TOKEN` и `PUBLIC_URL`, затем в приложении
 **Настройки → Сервер и Telegram → Подключить бота**.
 
 ```bash

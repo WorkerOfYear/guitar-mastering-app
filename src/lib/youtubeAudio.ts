@@ -1,5 +1,5 @@
 // Audio of a YouTube or Instagram video. The owner's API asks its neighbour server/youtube-audio for it
-// (YouTube blocks downloads from cloud hosting like Vercel, so the app can't do it itself).
+// (YouTube blocks downloads from cloud hosting, so the app can't do it itself).
 
 import type { VideoLink } from "@/shared/types";
 import { apiFetch, failure } from "./api";

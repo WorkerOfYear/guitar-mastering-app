@@ -13,11 +13,11 @@
 
 ## Где и как запущен
 
-- Production — [`server/production`](../production/README.md): API, звук и ноты одним compose, данные и секреты в `/srv/guitar`.
+- Production — [`server/production`](../production/README.md): сайт, API, звук и ноты одним compose, данные и секреты в `/srv/guitar`.
 - Тестовый стенд — [`server/dev-stand`](../dev-stand/README.md): то же самое со своей базой в `/srv/guitar-dev`.
 
 Переменные: `APP_PASSWORD`, `AUDIO_KEY` и `SCORE_KEY` (ключи к серверам звука и нот), `AUDIO_URL` и `SCORE_URL` (их адреса,
-в compose — `http://audio:8080` и `http://score:8080`), `TAVILY_API_KEY`, `TELEGRAM_BOT_TOKEN`, `SITE_URL`, `PUBLIC_URL`,
+в compose — `http://audio:8080` и `http://score:8080`), `TAVILY_API_KEY`, `TELEGRAM_BOT_TOKEN`, `PUBLIC_URL`,
 `TIMEZONE`, `REMIND_HOUR`, `DATA_DIR`, `PORT`, `HOST`.
 
 Первый вход на устройстве, где библиотека уже была в браузере, сливает её с серверной, а файлы из браузера

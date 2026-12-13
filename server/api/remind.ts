@@ -16,7 +16,7 @@ export async function remindIfDue(): Promise<{ sent: boolean }> {
   kvSet(KEY_SENT, today());
   const state = reminderState(await loadState());
   if (!state.isDay || state.done) return { sent: false };
-  const site = new Request(process.env.SITE_URL || process.env.PUBLIC_URL || kvGet(KEY_URL) || "http://localhost");
+  const site = new Request(process.env.PUBLIC_URL || kvGet(KEY_URL) || "http://localhost");
   await telegram("sendMessage", { chat_id: chat, text: reminderText(state.next, state.minutes), reply_markup: { inline_keyboard: [[appButton(site, "▶ Начать занятие")]] } });
   return { sent: true };
 }

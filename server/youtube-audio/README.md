@@ -4,7 +4,7 @@
 > (и на стенде — в [`server/dev-stand`](../dev-stand/README.md)): там ему не нужны ни туннель, ни HTTPS, ни порт `8787`,
 > а ключ берётся из `audio.env` (`AUDIO_KEY`). Ниже — как запустить его отдельно.
 
-Vercel и другие облака YouTube не пускает («Sign in to confirm you're not a bot»), поэтому звук из видео
+Облачные хостинги YouTube не пускает («Sign in to confirm you're not a bot»), поэтому звук из видео
 скачивает отдельный маленький сервис на своём сервере. К нему ходит API приложения.
 
 - `GET /audio?id=<id видео YouTube>` или `GET /audio?ig=<код поста/рилса Instagram>` с заголовком

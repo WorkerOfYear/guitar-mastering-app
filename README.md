@@ -1,7 +1,7 @@
 # Guitar Mastering
 
 Личный тренажёр занятий на электрогитаре: разминка, разбор нового, повторение и импровизация.
-Сайт — на Vercel, данные и API — на своём сервере ([`server/production`](server/production/README.md)); открывается и внутри Telegram как Mini App. Требования описаны в [docs/PRD.md](docs/PRD.md).
+Всё — сайт, API и данные — на своём сервере ([`server/production`](server/production/README.md)); открывается и внутри Telegram как Mini App. Требования описаны в [docs/PRD.md](docs/PRD.md).
 
 ## Что уже есть
 
@@ -45,17 +45,20 @@ npm run build      # проверка типов + сборка в dist/
 npm run build:api  # API в dist-api/api.js; запуск: APP_PASSWORD=… DATA_DIR=./data node dist-api/api.js
 ```
 
-## Деплой на Vercel
+## Деплой
 
-1. [vercel.com](https://vercel.com) → **Add New… → Project** → импортируй репозиторий, ветка `main`.
-   Framework Preset определится сам (**Vite**), настройки в `vercel.json`. Нажми **Deploy**.
-   Каждый push в `main` обновляет сайт.
-2. Vercel отдаёт только сам сайт. Данные, вход, бот и всё остальное — API на своём сервере: как его поднять и какой
-   `VITE_API_URL` указать в Vercel → Settings → Environment Variables — в [`server/production/README.md`](server/production/README.md).
+Сайт, API и всё остальное поднимает на своём сервере один скрипт; как настроить его в первый раз —
+в [`server/production/README.md`](server/production/README.md):
+
+```bash
+git checkout main && git pull && bash server/production/up.sh      # → OK: production поднят
+```
+
+Push в GitHub сам ничего не обновляет. Проверить правки до production можно на тестовом стенде — [`server/dev-stand`](server/dev-stand/README.md).
 
 ## Звук из YouTube и Instagram, ноты с MuseScore
 
-Звук из видео скачивает свой небольшой сервер (облака вроде Vercel YouTube блокирует) — [`server/youtube-audio`](server/youtube-audio/README.md).
+Звук из видео скачивает свой небольшой сервер (облачные хостинги YouTube блокирует) — [`server/youtube-audio`](server/youtube-audio/README.md).
 Ноты с MuseScore (PDF, MIDI, mp3, MusicXML) по ссылке из песни — такой же сервис с Chrome из FlareSolverr — [`server/score-download`](server/score-download/README.md).
 Оба запускаются вместе с API одним compose ([`server/production`](server/production/README.md)); приложение к ним напрямую не ходит.
 
@@ -64,7 +67,7 @@ npm run build:api  # API в dist-api/api.js; запуск: APP_PASSWORD=… DATA
 Бот работает через API на своём сервере.
 
 1. В Telegram открой [@BotFather](https://t.me/BotFather) → `/newbot` → получи токен.
-2. В `.env` API: `TELEGRAM_BOT_TOKEN`, `SITE_URL` (адрес сайта), `PUBLIC_URL` (адрес API), перезапусти (`cd server/production && docker compose up -d --force-recreate`).
+2. В `.env` API: `TELEGRAM_BOT_TOKEN` и `PUBLIC_URL` (адрес сайта), перезапусти (`cd server/production && docker compose up -d --force-recreate`).
 3. В приложении **Настройки → Сервер и Telegram → «Подключить бота»** → «Открыть в Telegram» → **Start**.
    Бот ответит «Готово!», а у поля ввода появится кнопка «Гитара».
 4. «Проверить напоминание» — в Telegram должно прийти сообщение.

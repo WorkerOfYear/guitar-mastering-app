@@ -176,11 +176,11 @@ const PIECE = 1024 * 1024;
  * player starts at once and seeks without loading the whole file. Served by main.ts straight from the disk: the other
  * routes build the whole answer in memory.
  */
-export function stream(req: http.IncomingMessage, res: http.ServerResponse, url: URL, cors: Record<string, string>) {
+export function stream(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
   const q = url.searchParams;
   const key = q.get("key") ?? "";
   const fail = (status: number, error: string) => {
-    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...cors });
+    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ error }));
   };
   if (!/:(yt|ig):/.test(key) || !checkLink(key, q.get("exp") ?? "", q.get("sig") ?? "")) return fail(403, "Ссылка на видео устарела — открой его заново");
@@ -190,7 +190,7 @@ export function stream(req: http.IncomingMessage, res: http.ServerResponse, url:
   const size = fs.statSync(file).size;
   // With the ETag the browser caches the pieces it got, so playing again (or keeping the video) needn't load them twice.
   const etag = `"${info.updatedAt}-${size}"`;
-  const headers: Record<string, string> = { "Content-Type": info.mime, "Accept-Ranges": "bytes", ETag: etag, "Cache-Control": "private, max-age=86400", ...cors };
+  const headers: Record<string, string> = { "Content-Type": info.mime, "Accept-Ranges": "bytes", ETag: etag, "Cache-Control": "private, max-age=86400" };
   const ifRange = req.headers["if-range"];
   const range = ifRange && ifRange !== etag ? null : /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ""));
   let start = 0;
@@ -201,7 +201,7 @@ export function stream(req: http.IncomingMessage, res: http.ServerResponse, url:
       end = Math.min(range[2] ? Number(range[2]) : start + PIECE - 1, size - 1);
     } else start = Math.max(0, size - Number(range[2])); // "bytes=-N": the last N bytes
     if (start > end || start >= size) {
-      res.writeHead(416, { "Content-Range": `bytes */${size}`, ...cors });
+      res.writeHead(416, { "Content-Range": `bytes */${size}` });
       return res.end();
     }
     res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(end - start + 1) });

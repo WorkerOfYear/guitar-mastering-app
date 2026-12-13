@@ -15,8 +15,8 @@ bash server/dev-stand/up.sh
 - `SKIP_CHECKS=1 bash server/dev-stand/up.sh` — без `tsc` и тестов (быстрее, для мелочей).
 - `STAND_DIR=…` — другая папка вместо `/srv/guitar-dev`.
 
-Стенд — тот же набор сервисов, что [production](../production/README.md) (API, звук из видео, ноты MuseScore),
-со своими данными, плюс Caddy: он отдаёт сборку на `127.0.0.1:8788`, `/api/*` уходит в API стенда, а публичный
+Стенд — тот же набор сервисов, что [production](../production/README.md) (сайт, API, звук из видео, ноты MuseScore),
+со своими данными. Caddy отдаёт сборку на `127.0.0.1:8788`, `/api/*` уходит в API стенда, а публичный
 https-адрес даёт Tailscale Funnel (ниже). Production-данные стенд не трогает.
 
 Данные и секреты стенда — в `/srv/guitar-dev` (не в git, не зависит от того, из какого клона запущен `up.sh`):
