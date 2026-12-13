@@ -5,12 +5,26 @@ import type { Item, PlanBlock, PlanEntry, PlanTemplate } from "@/shared/types";
 
 export const WARMUP_CATEGORY = "Разминка";
 
-/** `template` is a hand-made plan to play; without one (or with an empty one) the planner picks by itself. */
-type PlanInput = Pick<DataState, "items" | "lastPlayed" | "recentKeys" | "practice"> & { template?: PlanTemplate };
+/**
+ * `template` is a hand-made plan to play; without one (or with an empty one) the planner picks by itself.
+ * `shuffle` makes that pick random ("another set") instead of the longest-unplayed first.
+ */
+type PlanInput = Pick<DataState, "items" | "lastPlayed" | "recentKeys" | "practice"> & { template?: PlanTemplate; shuffle?: boolean };
 
 /** Never-played first, then the longest ago. */
 const byLastPlayed = (lastPlayed: Record<string, string>) => (a: PlanEntry, b: PlanEntry) =>
   (lastPlayed[entryKey(a)] ?? "").localeCompare(lastPlayed[entryKey(b)] ?? "");
+
+/** A random order that stays the same for an entry within one pick. */
+function shuffled(rnd: () => number) {
+  const keys = new Map<string, number>();
+  const at = (e: PlanEntry) => {
+    const k = entryKey(e);
+    if (!keys.has(k)) keys.set(k, rnd());
+    return keys.get(k)!;
+  };
+  return (a: PlanEntry, b: PlanEntry) => at(a) - at(b);
+}
 
 /** Practice units of an item in the given status: sections for songs, the item itself otherwise. */
 function units(item: Item, status: "active" | "rotation"): PlanEntry[] {
@@ -48,7 +62,7 @@ export function buildPlan(input: PlanInput, rnd = Math.random): PlanBlock[] {
   if (input.template && templateSize(input.template)) return fromTemplate(input, input.template, rnd);
   const { items, lastPlayed, practice } = input;
   const live = items.filter((i) => i.status !== "archived");
-  const order = byLastPlayed(lastPlayed);
+  const order = input.shuffle ? shuffled(rnd) : byLastPlayed(lastPlayed);
 
   const warmupItems = live.filter((i) => i.warmup);
   const warmup = warmupItems.map((i) => ({ itemId: i.id }));

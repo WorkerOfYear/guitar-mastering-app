@@ -9,6 +9,18 @@ import type { Item, SessionLog, TempoEntry } from "@/shared/types";
 const base = { items: STARTER_LIBRARY, lastPlayed: {}, recentKeys: [], practice: DEFAULT_PRACTICE };
 
 describe("buildPlan", () => {
+  it("picks the longest-unplayed by default and a random set when shuffled", () => {
+    const items = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, title: `T${i}`, type: "technique", status: "active", links: [], sections: [] }) as unknown as Item);
+    const input = { ...base, items };
+    const flat = (p: ReturnType<typeof buildPlan>) => p.flatMap((b) => b.entries.map((e) => e.itemId)).join();
+    const plain = buildPlan(input, () => 0.5);
+    expect(flat(buildPlan(input, () => 0.5))).toBe(flat(plain));
+    let n = 1;
+    const rnd = () => ((n = (n * 48271) % 2147483647) / 2147483647);
+    const sets = new Set(Array.from({ length: 8 }, () => flat(buildPlan({ ...input, shuffle: true }, rnd))));
+    expect(sets.size).toBeGreaterThan(1);
+    expect(buildPlan({ ...input, shuffle: true }, rnd).map((b) => b.minutes)).toEqual(plain.map((b) => b.minutes));
+  });
   it("follows the hand-made plan and skips entries that no longer exist", () => {
     const items = STARTER_LIBRARY.map((i) => (i.id === "tech-vibrato" ? { ...i, status: "archived" as const } : i));
     const template = {

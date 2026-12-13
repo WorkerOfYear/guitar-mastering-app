@@ -88,6 +88,12 @@ export function SettingsPage() {
             })}
           </div>
         </div>
+        <Toggle
+          label="Случайный план на «Сегодня»"
+          hint="Первым в списке, до своих планов; собирается из библиотеки по настройкам ниже"
+          checked={!practice.hideRandomPlan}
+          onChange={(v) => setPractice({ hideRandomPlan: !v })}
+        />
         <div className="grid grid-cols-2 gap-2">
           <NumberField label="Нового за занятие" value={practice.maxNew} onChange={(maxNew) => setPractice({ maxNew })} />
           <NumberField

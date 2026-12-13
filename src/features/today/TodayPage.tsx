@@ -39,12 +39,12 @@ export function TodayPage() {
   const navigate = useNavigate();
   const plans = data.plans ?? [];
 
-  /** Starts a session from one of the user's plans; `planId` is remembered as the last one played. */
-  const begin = (plan: PlanBlock[], planId: string) => {
+  /** Starts a session from a plan; a saved plan's `planId` is remembered as the last one played. */
+  const begin = (plan: PlanBlock[], planId?: string) => {
     audio(); // unlock sound inside the tap
     const task = plan.find((b) => b.improv)?.improv;
     if (task) data.pushRecentKey(task.key);
-    if (data.planId !== planId) data.choosePlan(planId);
+    if (planId && data.planId !== planId) data.choosePlan(planId);
     start(plan);
     navigate("/session");
   };
@@ -94,13 +94,25 @@ export function TodayPage() {
 }
 
 /** Every hand-made plan; a card opens to show what's inside, "Начать" plays it. */
-function MyPlans({ plans, onStart }: { plans: SavedPlan[]; onStart: (plan: PlanBlock[], planId: string) => void }) {
+function MyPlans({ plans, onStart }: { plans: SavedPlan[]; onStart: (plan: PlanBlock[], planId?: string) => void }) {
   const { addPlan } = useData();
+  const showRandom = useData((s) => !s.practice.hideRandomPlan);
   const navigate = useNavigate();
   const [open, setOpen] = useState<string | null>(null);
   const create = () => navigate(`/settings/plan/${addPlan(`План ${plans.length + 1}`)}`);
   return (
     <div className="space-y-2.5">
+      {showRandom && (
+        <>
+          <RandomPlanCard open={open === RANDOM} onToggle={() => setOpen(open === RANDOM ? null : RANDOM)} onStart={(plan) => onStart(plan)} />
+          {/* A quiet line between the random plan and the hand-made ones. */}
+          <div className="flex items-center gap-3 px-1 pt-1 text-xs text-muted">
+            <span className="h-px flex-1 bg-line" />
+            мои планы
+            <span className="h-px flex-1 bg-line" />
+          </div>
+        </>
+      )}
       {!plans.length && (
         <Card className="flex flex-col items-center gap-3 border-dashed py-6 text-center">
           <IconTile icon={ListChecks} />
@@ -117,6 +129,46 @@ function MyPlans({ plans, onStart }: { plans: SavedPlan[]; onStart: (plan: PlanB
         <Plus className="size-4" /> Новый план
       </Button>
     </div>
+  );
+}
+
+const RANDOM = "random";
+
+/** The plan the app picks by itself (see "Нового за занятие" in the settings); "Другой набор" shuffles it. */
+function RandomPlanCard({ open, onToggle, onStart }: { open: boolean; onToggle: () => void; onStart: (plan: PlanBlock[]) => void }) {
+  const data = useData();
+  const [seed, setSeed] = useState(0);
+  const plan = useMemo(
+    () => buildPlan({ items: data.items, lastPlayed: data.lastPlayed, recentKeys: data.recentKeys, practice: data.practice, shuffle: seed > 0 }),
+    [data.items, data.lastPlayed, data.practice, seed],
+  );
+  const count = plan.reduce((n, b) => n + b.entries.length, 0);
+  const total = plan.reduce((sum, b) => sum + b.minutes, 0);
+  const reroll = () => setSeed(seed + 1);
+  return (
+    <Card className="p-0">
+      <div className="flex items-center gap-2 p-2 pl-4">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left outline-none">
+          <IconTile icon={Dices} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold leading-tight">Случайный план</div>
+            <div className="truncate text-xs text-muted">{count ? `${count} упр. · ${total} мин` : "Добавь упражнения в библиотеку"}</div>
+          </div>
+          <ChevronDown className={cn("size-4 shrink-0 text-muted transition-transform", open && "rotate-180")} />
+        </button>
+        <Button size="sm" onClick={() => onStart(plan)} disabled={!count}>
+          <Play className="size-4" fill="currentColor" /> Начать
+        </Button>
+      </div>
+      {open && count > 0 && (
+        <div className="space-y-2.5 border-t border-line/70 p-3">
+          <PlanBlocks plan={plan} onReroll={reroll} flat />
+          <Button variant="ghost" size="sm" className="w-full" onClick={reroll}>
+            <Dices className="size-4" /> Другой набор
+          </Button>
+        </div>
+      )}
+    </Card>
   );
 }
 

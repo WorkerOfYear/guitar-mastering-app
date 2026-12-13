@@ -11,6 +11,8 @@ export interface PracticeSettings {
   days: number[]; // 0 = Sunday
   maxNew: number;
   minutesPerReview: number;
+  /** Hides the random plan at the top of «Сегодня». */
+  hideRandomPlan?: boolean;
 }
 
 export const DEFAULT_PRACTICE: PracticeSettings = {
