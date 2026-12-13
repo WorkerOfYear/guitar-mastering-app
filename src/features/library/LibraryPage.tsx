@@ -1,11 +1,13 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { m } from "motion/react";
-import { Check, ChevronRight, Inbox, Pin, Plus } from "lucide-react";
-import { Button, Card, Chip, Progress } from "@/components/ui";
+import { Check, ChevronDown, ChevronRight, Inbox, ListFilter, Pin, Plus } from "lucide-react";
+import { Button, Card, Progress } from "@/components/ui";
+import { PickMenu } from "@/components/ui/PickMenu";
 import { IconTile, shelfIcon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { cleanBpm, targetBpm } from "@/lib/progress";
 import { localDate } from "@/lib/date";
+import { cn } from "@/lib/utils";
 import { blocksOf, isMastered } from "@/lib/library";
 import { shelfOf, topicOf } from "@/lib/shelves";
 import { BLOCK_META } from "./blocks";
@@ -17,10 +19,10 @@ import type { Item } from "@/shared/types";
 const subtitle = (item: Item, topic?: string) => [topic, ...new Set(blocksOf(item).map((b) => BLOCK_META[b].title))].filter(Boolean).join(" · ");
 
 type Filter = "all" | "open" | "done";
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: "all", label: "Все" },
-  { value: "open", label: "В работе" },
-  { value: "done", label: "Разобрано" },
+const FILTERS: { value: Filter; title: string }[] = [
+  { value: "all", title: "Все" },
+  { value: "open", title: "В работе" },
+  { value: "done", title: "Разобрано" },
 ];
 
 /**
@@ -37,6 +39,7 @@ export function LibraryPage() {
   const pieces = open?.base === "song";
   // Only pieces are marked learned and filtered by it.
   const filter = (pieces && ["open", "done"].includes(params.get("show") ?? "") ? params.get("show") : "all") as Filter;
+  const shown = FILTERS.find((f) => f.value === filter)!;
   const setQuery = (patch: Record<string, string | null>) =>
     setParams(
       (p) => {
@@ -70,17 +73,23 @@ export function LibraryPage() {
       <PageHeader title="Библиотека" action={addButton} />
       <KindFilter library items={live} value={kind} onChange={(v) => setQuery({ kind: v === "all" ? null : v, show: null })} />
       {pieces && shelf.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex gap-2">
-            {FILTERS.map((f) => (
-              <Chip key={f.value} active={filter === f.value} onClick={() => setQuery({ show: f.value === "all" ? null : f.value })}>
-                {f.label}
-              </Chip>
-            ))}
-          </div>
-          <span className="shrink-0 text-xs text-muted tabular-nums">
-            разобрано {doneCount} из {shelf.length}
+        // A line of text with a menu, not more chips: those would read as a second row of sections.
+        <div className="flex items-center justify-between gap-2 pl-1 text-xs text-muted">
+          <span className="tabular-nums">
+            Разобрано {doneCount} из {shelf.length}
           </span>
+          <PickMenu align="end" value={filter} options={FILTERS} onPick={(v) => setQuery({ show: v === "all" ? null : v })}>
+            <button
+              type="button"
+              aria-label={`Показывать: ${shown.title}. Изменить`}
+              className={cn(
+                "-my-1.5 flex h-9 items-center gap-1.5 rounded-xl px-2 font-medium outline-none transition-colors hover:text-fg focus-visible:ring-2 focus-visible:ring-ring/60",
+                filter !== "all" && "text-accent hover:text-accent",
+              )}
+            >
+              <ListFilter className="size-3.5" /> {shown.title} <ChevronDown className="size-3.5 opacity-60" />
+            </button>
+          </PickMenu>
         </div>
       )}
       {items.length === 0 ? (
