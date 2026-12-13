@@ -1,9 +1,8 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { m } from "motion/react";
-import { ChevronDown, ChevronRight, Dices, Library, ListChecks, Music, Pencil, Play, PlayCircle, Plus, Shuffle, Video } from "lucide-react";
-import { Badge, Button, Card } from "@/components/ui";
-import { BLOCK_ICON, IconTile } from "@/components/ui/icons";
+import { ChevronDown, Dices, Library, ListChecks, Pencil, Play, PlayCircle, Plus, Shuffle } from "lucide-react";
+import { Button, Card } from "@/components/ui";
+import { IconTile } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { audio } from "@/audio/player";
 import { buildPlan, templateSize } from "@/features/session/plan";
@@ -13,24 +12,7 @@ import { cn } from "@/lib/utils";
 import { useData } from "@/store/data";
 import { useFree } from "@/store/free";
 import { useSession } from "@/store/session";
-import { BLOCK_META, type Item, type PlanBlock, type SavedPlan } from "@/shared/types";
-
-/** What plays for an entry, shown next to it in the plan. */
-function MediaBadge({ item }: { item?: Item }) {
-  if (item?.video)
-    return (
-      <Badge variant="soft">
-        <Video /> видео
-      </Badge>
-    );
-  if (item?.tab || item?.tabFile)
-    return (
-      <Badge variant="soft">
-        <Music /> таб
-      </Badge>
-    );
-  return null;
-}
+import { BLOCK_META, type PlanBlock, type SavedPlan } from "@/shared/types";
 
 export function TodayPage() {
   const data = useData();
@@ -147,11 +129,11 @@ function RandomPlanCard({ open, onToggle, onStart }: { open: boolean; onToggle: 
   const reroll = () => setSeed(seed + 1);
   return (
     <Card className="p-0">
-      <div className="flex items-center gap-2 p-2 pl-4">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left outline-none">
+      <div className="flex items-center gap-1.5 p-2 pl-3">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2.5 py-2 text-left outline-none">
           <IconTile icon={Dices} />
           <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold leading-tight">Случайный план</div>
+            <div className="font-semibold leading-tight">Случайный план</div>
             <div className="truncate text-xs text-muted">{count ? `${count} упр. · ${total} мин` : "Добавь упражнения в библиотеку"}</div>
           </div>
           <ChevronDown className={cn("size-4 shrink-0 text-muted transition-transform", open && "rotate-180")} />
@@ -162,7 +144,7 @@ function RandomPlanCard({ open, onToggle, onStart }: { open: boolean; onToggle: 
       </div>
       {open && count > 0 && (
         <div className="space-y-2.5 border-t border-line/70 p-3">
-          <PlanBlocks plan={plan} onReroll={reroll} flat />
+          <PlanBlocks plan={plan} />
           <Button variant="ghost" size="sm" className="w-full" onClick={reroll}>
             <Dices className="size-4" /> Другой набор
           </Button>
@@ -180,8 +162,8 @@ function PlanCard({ saved, open, onToggle, onStart }: { saved: SavedPlan; open: 
   const total = plan.reduce((sum, b) => sum + b.minutes, 0);
   return (
     <Card className="p-0">
-      <div className="flex items-center gap-2 p-2 pl-4">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left outline-none">
+      <div className="flex items-center gap-1.5 p-2 pl-3">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2.5 py-2 text-left outline-none">
           <IconTile icon={ListChecks} />
           <div className="min-w-0 flex-1">
             <div className="truncate font-semibold leading-tight">{saved.name || "План"}</div>
@@ -195,7 +177,7 @@ function PlanCard({ saved, open, onToggle, onStart }: { saved: SavedPlan; open: 
       </div>
       {open && (
         <div className="space-y-2.5 border-t border-line/70 p-3">
-          {count ? <PlanBlocks plan={plan} onReroll={() => setSeed(seed + 1)} flat /> : <div className="px-1 text-sm text-muted">В плане пока ничего нет.</div>}
+          {count ? <PlanBlocks plan={plan} onReroll={() => setSeed(seed + 1)} /> : <div className="px-1 text-sm text-muted">В плане пока ничего нет.</div>}
           <Button asChild variant="ghost" size="sm" className="w-full">
             <Link to={`/settings/plan/${saved.id}`}>
               <Pencil className="size-4" /> Изменить план
@@ -207,78 +189,63 @@ function PlanCard({ saved, open, onToggle, onStart }: { saved: SavedPlan; open: 
   );
 }
 
-/** A plan's blocks with what each one plays. `flat` drops the card frames for use inside another card. */
-function PlanBlocks({ plan, onReroll, flat }: { plan: PlanBlock[]; onReroll: () => void; flat?: boolean }) {
+/** The session as a timeline: its blocks down a thin line, each with what it plays and its minutes. */
+function PlanBlocks({ plan, onReroll }: { plan: PlanBlock[]; onReroll?: () => void }) {
   const { items } = useData();
   return (
-    <div className="space-y-2.5">
-      {plan.map((b, i) => {
-        const body = (
-          <>
-            <div className="flex items-center gap-3">
-              <IconTile icon={BLOCK_ICON[b.kind]} />
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold leading-tight">{BLOCK_META[b.kind].title}</div>
-                <div className="truncate text-xs text-muted">{BLOCK_META[b.kind].hint}</div>
-              </div>
-              <span className="shrink-0 text-sm font-semibold tabular-nums text-muted">{b.minutes} мин</span>
-            </div>
-            <div className="mt-3 text-sm">
-              {b.improv ? (
-                <ImprovLine improv={b.improv} onReroll={onReroll} />
-              ) : b.entries.length ? (
-                <ul className="-mx-2">
-                  {b.entries.map((e) => {
-                    const item = items.find((i) => i.id === e.itemId);
-                    return (
-                      <li key={`${e.itemId}#${e.sectionId ?? ""}`}>
-                        <Link
-                          to={`/library/${e.itemId}`}
-                          className="flex min-h-10 items-center gap-2 rounded-xl px-2 py-1.5 transition-colors active:bg-surface-2"
-                        >
-                          <span className="min-w-0 flex-1 truncate">{unitTitle(item, e.sectionId)}</span>
-                          <MediaBadge item={item} />
-                          <ChevronRight className="size-4 shrink-0 text-muted" />
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <span className="text-muted">Пусто</span>
-              )}
-            </div>
-          </>
-        );
-        if (flat) return <div key={b.kind}>{body}</div>;
-        return (
-          <m.div key={b.kind} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05, duration: 0.25 }}>
-            <Card>{body}</Card>
-          </m.div>
-        );
-      })}
-    </div>
+    <ol className="px-1 pt-1">
+      {plan.map((b, i) => (
+        <li key={b.kind} className="relative pb-4 pl-6 last:pb-1">
+          {i < plan.length - 1 && <span aria-hidden className="absolute bottom-0 left-1 top-4 w-px bg-line" />}
+          <span aria-hidden className="absolute left-0 top-1 size-2.25 rounded-full bg-accent" />
+          <div className="flex items-baseline justify-between gap-3 text-xs text-muted">
+            <span>{BLOCK_META[b.kind].title}</span>
+            <span className="shrink-0 tabular-nums">{b.minutes} мин</span>
+          </div>
+          {b.improv ? (
+            <ImprovLine improv={b.improv} onReroll={onReroll} />
+          ) : b.entries.length ? (
+            <ul className="-mx-2">
+              {b.entries.map((e) => (
+                <li key={`${e.itemId}#${e.sectionId ?? ""}`}>
+                  <Link
+                    to={`/library/${e.itemId}`}
+                    className="flex min-h-9 items-center rounded-xl px-2 py-1 text-[0.95rem] font-medium leading-snug transition-colors hover:bg-surface-2/60 active:bg-surface-2"
+                  >
+                    <span className="line-clamp-2 min-w-0">
+                      {unitTitle(
+                        items.find((x) => x.id === e.itemId),
+                        e.sectionId,
+                      )}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="py-1.5 text-sm text-muted">Пусто</div>
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
 
-function ImprovLine({ improv, onReroll }: { improv: { key: string; progressionId: string; challenge: string }; onReroll: () => void }) {
+/** `onReroll` adds a dice for another task; without it the task changes with the whole plan. */
+function ImprovLine({ improv, onReroll }: { improv: { key: string; progressionId: string; challenge: string }; onReroll?: () => void }) {
   const r = resolveProgression(improv.key, improv.progressionId);
   return (
-    <div className="flex items-start gap-3 rounded-2xl bg-surface-2/60 p-3">
+    <div className="flex items-start gap-2 pt-1.5">
       <div className="min-w-0 flex-1">
-        <div className="font-semibold">{r.keyName}</div>
-        <div className="mt-1 flex flex-wrap gap-1">
-          {r.chords.map((c, i) => (
-            <Badge key={i} variant="outline" className="font-mono">
-              {c.symbol}
-            </Badge>
-          ))}
-        </div>
-        <div className="mt-1.5 text-xs text-muted">{improv.challenge}</div>
+        <div className="text-[0.95rem] font-medium leading-snug">{r.keyName}</div>
+        <div className="mt-0.5 text-sm text-muted">{r.chords.map((c) => c.symbol).join(" · ")}</div>
+        <div className="mt-0.5 text-xs text-muted">{improv.challenge}</div>
       </div>
-      <Button variant="secondary" size="icon" onClick={onReroll} aria-label="Другое задание" className="bg-surface">
-        <Dices />
-      </Button>
+      {onReroll && (
+        <Button variant="ghost" size="icon-sm" onClick={onReroll} aria-label="Другое задание" className="text-muted">
+          <Dices />
+        </Button>
+      )}
     </div>
   );
 }
