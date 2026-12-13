@@ -3,7 +3,7 @@ import { pluckEnergy, stringPath, type Pluck } from "@/lib/pluck";
 
 const HEIGHT = 32;
 const Y = HEIGHT / 2;
-const REST_OPACITY = 0.16;
+const REST_OPACITY = 0.28;
 
 /**
  * A caption on a string of the background: it runs across the whole screen behind the cards
@@ -89,10 +89,10 @@ export function StringDivider({ children }: { children: ReactNode }) {
         ref={svg}
         aria-hidden
         height={HEIGHT}
-        // The string passes under the caption without striking it through.
-        className="pointer-events-none absolute top-0 -z-10 max-w-none overflow-visible [mask-image:linear-gradient(to_right,#000_calc(50%-3.25rem),transparent_calc(50%-2.25rem),transparent_calc(50%+2.25rem),#000_calc(50%+3.25rem))]"
+        // The string melts away towards the screen's edges and parts around the caption.
+        className="pointer-events-none absolute top-0 -z-10 max-w-none overflow-visible [mask-image:linear-gradient(to_right,transparent,#000_22%,#000_calc(50%-3.25rem),transparent_calc(50%-2.25rem),transparent_calc(50%+2.25rem),#000_calc(50%+3.25rem),#000_78%,transparent)]"
       >
-        <path ref={line} fill="none" stroke="var(--text)" strokeOpacity={REST_OPACITY} strokeWidth={1.5} />
+        <path ref={line} fill="none" stroke="var(--text)" strokeOpacity={REST_OPACITY} strokeWidth={1} />
       </svg>
       {children}
     </div>
