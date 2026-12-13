@@ -151,7 +151,7 @@ function InstagramPlayer({ itemId, code, ...own }: Own & { itemId: string; code:
   return <OwnVideo url={url} loopKey={`${itemId}:ig:${code}`} vertical onLoaded={loaded} {...own} />;
 }
 
-const PHASE: Record<"wait" | "merge" | "send", string> = { wait: "Готовлю…", merge: "Склеиваю…", send: "Почти готово" };
+const PHASE = { wait: "Готовлю…", download: "", merge: "Склеиваю…", compress: "Сжимаю ", send: "Почти готово" };
 
 /**
  * In the corner of YouTube's player while the server downloads the video: a ring with the percentage (or what it is
@@ -169,7 +169,7 @@ function DownloadBadge({ progress, onOpen }: { progress: VideoProgress; onOpen?:
         <Play className="size-3.5" fill="currentColor" /> В плеер
       </button>
     );
-  const percent = progress?.phase === "download" ? progress.percent : null;
+  const percent = progress?.phase === "download" || progress?.phase === "compress" ? progress.percent : null;
   const r = 6;
   const length = 2 * Math.PI * r;
   return (
@@ -186,7 +186,8 @@ function DownloadBadge({ progress, onOpen }: { progress: VideoProgress; onOpen?:
           <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeWidth={2.5} strokeDasharray={`${(length * percent) / 100} ${length}`} />
         </svg>
       )}
-      {percent === null ? PHASE[(progress?.phase as "wait" | "merge" | "send") ?? "wait"] : `${percent}%`}
+      {PHASE[progress?.phase ?? "wait"]}
+      {percent !== null && `${percent}%`}
     </div>
   );
 }

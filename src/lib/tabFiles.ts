@@ -290,7 +290,7 @@ const youtubeKey = (itemId: string, id: string) => `${itemId}:yt:${id}`;
 
 /** A link to play the server's copy, or null while the server is still downloading it (the first ask starts that). */
 /** How far the server has got downloading a YouTube video (null: just starting, it can't say yet). */
-export type VideoProgress = { phase: "wait" | "download" | "merge" | "send"; percent: number } | null;
+export type VideoProgress = { phase: "wait" | "download" | "merge" | "compress" | "send"; percent: number } | null;
 
 /**
  * The YouTube video stored on the server: { url } to play it, or { progress } while the server downloads it (the first

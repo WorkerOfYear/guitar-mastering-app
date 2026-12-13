@@ -2,7 +2,7 @@
 Video audio for the guitar app: GET /audio?id=<YouTube video id> or /audio?ig=<Instagram shortcode>
 with "Authorization: Bearer <KEY>" returns the video's audio (m4a when the site has it). GET /video?ig=<shortcode> or
 /video?id=<YouTube id> returns the video as mp4 (H.264 + AAC, which iPhones play; YouTube at most 720p), so the app shows
-it in its own player. Only ids are accepted, so the server can't be used to fetch arbitrary URLs. Personal use: one key,
+it in its own player; a YouTube video too heavy for a slow connection is made lighter first. Only ids are accepted, so the server can't be used to fetch arbitrary URLs. Personal use: one key,
 two downloads at a time.
 """
 
@@ -24,6 +24,8 @@ MAX_MINUTES = int(os.environ.get("MAX_MINUTES", "30"))
 # YouTube videos are lessons: allowed longer and bigger than audio or reels.
 MAX_VIDEO_MINUTES = int(os.environ.get("MAX_VIDEO_MINUTES", "30"))
 MAX_VIDEO_MB = int(os.environ.get("MAX_VIDEO_MB", "400"))
+# A lesson above this many kbit/s (picture and sound) is re-encoded to about 550, so it plays without stops at 70 KB/s. 0: never.
+HEAVY_KBPS = int(os.environ.get("HEAVY_KBPS", "650"))
 YTDLP = os.environ.get("YTDLP", "yt-dlp")
 VIDEO_ID = re.compile(r"^[\w-]{11}$")
 INSTAGRAM_ID = re.compile(r"^[\w-]{5,64}$")
@@ -31,17 +33,17 @@ INSTAGRAM_ID = re.compile(r"^[\w-]{5,64}$")
 # exported from the browser (instagram.com and/or youtube.com, Netscape format) can be mounted here.
 COOKIES = os.environ.get("COOKIES", "/data/cookies.txt")
 slots = threading.BoundedSemaphore(2)
-# YouTube videos being downloaded, by id: {"phase": wait | download | merge | send, "percent": 0-100}. GET /progress reads it.
+# YouTube videos being downloaded, by id: {"phase": wait | download | merge | compress | send, "percent": 0-100}. GET /progress reads it.
 progress = {}
 progress_lock = threading.Lock()
 
 
-def set_progress(video, phase, percent=None):
+def set_progress(video, phase, percent=None, restart=False):
     with progress_lock:
         if phase is None:
             progress.pop(video, None)
             return
-        last = progress.get(video, {}).get("percent", 0)
+        last = 0 if restart else progress.get(video, {}).get("percent", 0)
         # Never back: the sound, after the picture, starts its own count.
         progress[video] = {"phase": phase, "percent": max(last, percent) if percent is not None else last}
 
@@ -141,6 +143,48 @@ def download(url, folder, fmt=AUDIO_FORMAT, lesson=False, video=None):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 
+# The short side at most 540, 50-60 frames a second halved; a key frame every 60 frames, so a loop jumps back fast.
+LIGHT_FILTER = (
+    "fps='if(gt(source_fps,31),source_fps/2,source_fps)',"
+    "scale=w='if(gt(iw,ih),-2,min(540,trunc(iw/2)*2))':h='if(gt(iw,ih),min(540,trunc(ih/2)*2),-2)'"
+)
+
+
+def lighten(path, report=lambda percent: None):
+    """Re-encodes a heavy video next to itself (the sound is copied); returns the lighter file, or `path` if there is no need or it failed."""
+    try:
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f"file:{path}"],
+            capture_output=True, text=True, timeout=60,
+        )
+        duration = float(probe.stdout)
+        size = os.path.getsize(path)
+        if not HEAVY_KBPS or size * 8 / duration / 1000 <= HEAVY_KBPS:
+            return path
+        light = f"{path}.light.mp4"
+        proc = subprocess.Popen(
+            ["nice", "-n", "10", "ffmpeg", "-nostdin", "-v", "error", "-y", "-progress", "pipe:1", "-i", f"file:{path}",
+             "-map", "0:v:0", "-map", "0:a:0?", "-vf", LIGHT_FILTER, "-c:v", "libx264", "-preset", "medium", "-crf", "28",
+             "-maxrate", "450k", "-bufsize", "1800k", "-g", "60", "-pix_fmt", "yuv420p", "-c:a", "copy",
+             "-movflags", "+faststart", f"file:{light}"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        timer = threading.Timer(40 * 60, proc.kill)
+        timer.start()
+        try:
+            for line in proc.stdout:
+                if line.startswith("out_time_us=") and line[12:].strip().isdigit():
+                    report(min(99, round(int(line[12:]) / 1e4 / duration)))
+            proc.wait()
+        finally:
+            timer.cancel()
+        if proc.returncode == 0 and 0 < os.path.getsize(light) < size:
+            return light
+    except (OSError, ValueError, ZeroDivisionError, subprocess.SubprocessError) as e:
+        print(f"lighten: {e}", flush=True)
+    return path
+
+
 class Handler(BaseHTTPRequestHandler):
     def cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -229,6 +273,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(502, f"Не удалось скачать: {reason}")
             path = os.path.join(tmp, files[0])
             ext = files[0].rsplit(".", 1)[-1]
+            if lesson:
+                path = lighten(path, lambda percent: set_progress(video, "compress", percent, restart=True))
             size = os.path.getsize(path)
             if lesson:
                 set_progress(video, "send", 100)

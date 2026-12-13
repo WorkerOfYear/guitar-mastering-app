@@ -24,6 +24,7 @@
     "react-router-dom": "^7.18.4",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0",
+    "undici": "^6.29.2",
     "vaul": "^1.1.2",
     "zustand": "^5.0.15"
   },

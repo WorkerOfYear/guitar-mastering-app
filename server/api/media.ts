@@ -13,12 +13,15 @@
 // their ports when run on their own); AUDIO_KEY / SCORE_KEY: their keys (audio.env and score.env next to .env).
 import fs from "node:fs";
 import type http from "node:http";
+import { Agent } from "undici";
 import { checkAuth, checkLink, handle, HttpError, json, signedLink } from "./lib.js";
 import { fileInfo, FILE_KEY, saveFile, saveFileStream, storedPath } from "./store.js";
 
 const TIMEOUT = 5 * 60_000;
-// A lesson: the helper downloads and merges it before sending a byte (its own limit is 20 minutes), then we save it.
-const LESSON_TIMEOUT = 30 * 60_000;
+// A lesson: the helper downloads it (20 minutes at most) and makes it lighter (40) before sending a byte, then we save it.
+const LESSON_TIMEOUT = 65 * 60_000;
+// fetch() by itself gives up when no answer has begun in 5 minutes; here only the timeouts above count.
+const patient = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
 // The helpers' failures go out as 503: a proxy in front of the API (Cloudflare, say) may swap a 502 or 504 for its own page, and the app
 // would show "Ошибка сервера 502" instead of the helper's message ("these scores are paid" and the like).
 const UNAVAILABLE = 503;
@@ -26,7 +29,8 @@ const UNAVAILABLE = 503;
 async function ask(url: string, key: string, timeout = TIMEOUT) {
   let r: Response;
   try {
-    r = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeout) });
+    const init = { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeout), dispatcher: patient };
+    r = await fetch(url, init as unknown as RequestInit);
   } catch {
     throw new HttpError(UNAVAILABLE, "Сервер не отвечает — он запущен?");
   }
@@ -90,7 +94,7 @@ const lessonLimits = new Map<string, string>();
 // Downloads the helper has finished and is sending over (it no longer counts them in /progress).
 const receiving = new Set<string>();
 
-type Progress = { phase: "wait" | "download" | "merge" | "send"; percent: number };
+type Progress = { phase: "wait" | "download" | "merge" | "compress" | "send"; percent: number };
 
 /** How far a YouTube download has got, for the app's badge; null when the helper can't say (it is just starting). */
 async function lessonProgress(file: string, id: string, key: string): Promise<Progress | null> {
