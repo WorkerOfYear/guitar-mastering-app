@@ -9,6 +9,18 @@ import type { Item, SessionLog, TempoEntry } from "@/shared/types";
 const base = { items: STARTER_LIBRARY, lastPlayed: {}, recentKeys: [], practice: DEFAULT_PRACTICE };
 
 describe("buildPlan", () => {
+  it("warms up with one exercise, not a song, when nothing is marked as a warm-up", () => {
+    const make = (id: string, type: string) => ({ id, title: id, type, status: "active", links: [] }) as unknown as Item;
+    const items = [make("song1", "song"), make("ex1", "technique"), make("ex2", "technique"), make("song2", "song")];
+    const ids = (p: ReturnType<typeof buildPlan>) => p.map((b) => b.entries.map((e) => e.itemId));
+    const [warmup, fresh, review] = ids(buildPlan({ ...base, items, lastPlayed: { ex1: "2026-12-01" } }, () => 0));
+    expect(warmup).toEqual(["ex2"]);
+    expect([...fresh, ...review]).not.toContain("ex2");
+    // Songs only: no warm-up to offer. One exercise only: it is still studied too.
+    expect(ids(buildPlan({ ...base, items: [make("song1", "song")] }, () => 0))[0]).toEqual([]);
+    expect(ids(buildPlan({ ...base, items: [make("ex1", "technique")] }, () => 0)).slice(0, 2)).toEqual([["ex1"], ["ex1"]]);
+  });
+
   it("picks the longest-unplayed by default and a random set when shuffled", () => {
     const items = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, title: `T${i}`, type: "technique", status: "active", links: [], sections: [] }) as unknown as Item);
     const input = { ...base, items };

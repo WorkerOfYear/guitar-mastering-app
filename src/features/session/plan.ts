@@ -65,10 +65,23 @@ export function buildPlan(input: PlanInput, rnd = Math.random): PlanBlock[] {
   const order = input.shuffle ? shuffled(rnd) : byLastPlayed(lastPlayed);
 
   const warmupItems = live.filter((i) => i.warmup);
-  const warmup = warmupItems.map((i) => ({ itemId: i.id }));
 
   // Warm-up material (category "Разминка") is only ever played in the warm-up, even when switched off there.
-  const study = live.filter((i) => !i.warmup && i.category !== WARMUP_CATEGORY);
+  let study = live.filter((i) => !i.warmup && i.category !== WARMUP_CATEGORY);
+  let warmup: PlanEntry[] = warmupItems.map((i) => ({ itemId: i.id }));
+  if (!warmup.length) {
+    // Nothing is marked as a warm-up (the app's own items never are): warm up with one exercise, not a song.
+    const pick = study
+      .filter((i) => i.type !== "song" && i.status !== "queue")
+      .map((i): PlanEntry => ({ itemId: i.id }))
+      .sort(order)[0];
+    if (pick) {
+      warmup = [pick];
+      // It isn't repeated in the other blocks, unless it's all there is to play.
+      const others = study.filter((i) => i.id !== pick.itemId);
+      if (others.some((i) => i.status !== "queue")) study = others;
+    }
+  }
   const activeUnits = study
     .filter((i) => i.status === "active")
     .flatMap((i) => units(i, "active"))
