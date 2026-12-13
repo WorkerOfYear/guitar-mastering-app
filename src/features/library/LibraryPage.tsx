@@ -115,9 +115,9 @@ export function LibraryPage() {
             const mastered = piece && isMastered(item);
             return (
               <m.div key={item.id} {...drag.handlers(item)} className={cn("select-none [-webkit-touch-callout:none]", drag.dragged === item.id && "*:opacity-40")} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 10) * 0.03 }}>
-                <Card className="flex items-stretch p-0 transition-transform has-[a:active]:scale-[0.99]">
-                  <MoveButton item={item} />
-                  <Link draggable={false} to={`/library/${item.id}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-r-3xl py-3 pr-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+                <Card className="p-0 transition-transform active:scale-[0.99]">
+                  <Link draggable={false} to={`/library/${item.id}`} className="flex items-center gap-3 rounded-3xl p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/60">
+                    <IconTile icon={shelfIcon(shelfOf(item, shelves).icon)} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1 truncate font-semibold">
                         {item.pinned && <Pin className="size-3.5 shrink-0 text-accent" />}
@@ -146,63 +146,19 @@ export function LibraryPage() {
   );
 }
 
-/** Puts a card into another section or gives it another topic, with a way back. */
-function useChange() {
-  const updateItem = useData((s) => s.updateItem);
-  return (item: Item, patch: Partial<Item>, done: string) => {
-    const { type, shelf, blocks, category } = item;
-    updateItem(item.id, patch);
-    // In a filtered list the card is gone at once: say where it went, and let a slip be taken back.
-    toast(done, { description: item.title, action: { label: "Вернуть", onClick: () => updateItem(item.id, { type, shelf, blocks, category }) } });
-  };
-}
-
+/** Puts a card into another section, with a way back. */
 function useMove() {
   const shelves = useShelves();
-  const change = useChange();
+  const updateItem = useData((s) => s.updateItem);
   return (item: Item, id: string) => {
     const to = shelves.find((s) => s.id === id);
-    if (to) change(item, shelfPatch(item, to, shelves), `Теперь в «${to.title}»`);
+    if (!to) return;
+    const { type, shelf, blocks, category } = item;
+    updateItem(item.id, shelfPatch(item, to, shelves));
+    // In a filtered list the card is gone at once: say where it went, and let a slip be taken back.
+    toast(`Теперь в «${to.title}»`, {
+      description: item.title,
+      action: { label: "Вернуть", onClick: () => updateItem(item.id, { type, shelf, blocks, category }) },
+    });
   };
-}
-
-/** The card's icon is its section's: tapping it moves the card to another one, or gives it a topic, without opening it. */
-function MoveButton({ item }: { item: Item }) {
-  const shelves = useShelves();
-  const change = useChange();
-  const move = useMove();
-  const shelf = shelfOf(item, shelves);
-  return (
-    <PickMenu
-      title="Раздел"
-      value={shelf.id}
-      options={shelves.map((s) => ({ value: s.id, title: s.title, icon: shelfIcon(s.icon) }))}
-      onPick={(id) => move(item, id)}
-      more={
-        shelf.topics?.length
-          ? {
-              title: "Тема",
-              value: topicOf(item, shelves) ?? "",
-              options: [...shelf.topics, ""].map((t) => ({ value: t, title: t || "Без темы" })),
-              onPick: (t) => change(item, { category: t || undefined }, t ? `Тема: «${t}»` : "Теперь без темы"),
-            }
-          : undefined
-      }
-    >
-      <button
-        type="button"
-        aria-label={`Раздел «${shelf.title}»: ${item.title}. Изменить`}
-        title="Изменить раздел"
-        className="group flex shrink-0 items-center rounded-l-3xl p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-      >
-        <span className="relative">
-          <IconTile icon={shelfIcon(shelf.icon)} className="transition-colors group-hover:bg-accent/20 group-data-[state=open]:bg-accent/25" />
-          {/* The mark that the icon opens a list. */}
-          <span className="absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full border border-line bg-surface text-muted">
-            <ChevronDown className="size-2.5" />
-          </span>
-        </span>
-      </button>
-    </PickMenu>
-  );
 }
