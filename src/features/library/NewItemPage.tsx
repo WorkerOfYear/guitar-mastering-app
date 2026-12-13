@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { LoaderCircle, Plus } from "lucide-react";
-import { Button, Chip, Input, Textarea } from "@/components/ui";
+import { ChevronDown, LoaderCircle, Plus } from "lucide-react";
+import { Button, Input, Textarea } from "@/components/ui";
+import { PickMenu } from "@/components/ui/PickMenu";
 import { PageHeader } from "@/components/ui/Placeholder";
 import { DEFAULT_BOARD, TheoryPicker } from "@/components/fretboard/TheoryPicker";
 import { shelfIcon } from "@/components/ui/icons";
@@ -29,6 +30,8 @@ export function NewItemPage() {
   const [kind, setKind] = useState(params.get("kind"));
   const shelf = shelves.find((s) => s.id === kind) ?? shelves.find((s) => s.base === "technique") ?? shelves[0];
   const [topic, setTopic] = useState<string | null>(null);
+  const picked = topic && shelf.topics?.includes(topic) ? topic : undefined;
+  const [lead, name] = wordsOf(shelf).fresh;
   const piece = shelf.base === "song";
   const from = piece ? PIECE_BLOCKS : EXERCISE_BLOCKS;
   const [title, setTitle] = useState("");
@@ -98,7 +101,7 @@ export function NewItemPage() {
         status: "active",
         blocks: form.finalBlocks().filter((b) => from.includes(b)),
         ...(piece ? { sections: [] } : {}),
-        ...(topic && shelf.topics?.includes(topic) ? { category: topic } : {}),
+        ...(picked ? { category: picked } : {}),
         links: videoLinks.links,
         ...fields,
       });
@@ -156,28 +159,44 @@ export function NewItemPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={wordsOf(shelf).fresh} />
-      <div role="group" aria-label="Раздел" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-        {shelves.map((s) => {
-          const Icon = shelfIcon(s.icon);
-          return (
-            <Chip key={s.id} active={s.id === shelf.id} onClick={() => setKind(s.id)} className="px-3">
-              <Icon /> {wordsOf(s).one}
-            </Chip>
-          );
-        })}
-      </div>
+      {/* The heading itself picks the section, and the line under it the topic: usually both are right already. */}
+      <PageHeader
+        title={
+          // A long name goes to the second line rather than being cut.
+          <span className="block whitespace-normal pb-1">
+            {lead}{" "}
+            <PickMenu
+              value={shelf.id}
+              options={shelves.map((s) => ({ value: s.id, title: s.title, icon: shelfIcon(s.icon) }))}
+              onPick={setKind}
+            >
+              <button
+                type="button"
+                aria-label={`Раздел: ${shelf.title}. Изменить`}
+                className="max-w-full rounded-lg text-left text-accent underline decoration-accent/50 decoration-dashed decoration-2 underline-offset-4 outline-none focus-visible:bg-accent/12"
+              >
+                {name}
+                <ChevronDown className="ml-0.5 inline size-5 opacity-70" />
+              </button>
+            </PickMenu>
+          </span>
+        }
+        subtitle={
+          !!shelf.topics?.length && (
+            <PickMenu value={picked ?? ""} options={[...shelf.topics, ""].map((t) => ({ value: t, title: t || "Без темы" }))} onPick={(t) => setTopic(t || null)}>
+              <button
+                type="button"
+                aria-label={`Тема: ${picked ?? "без темы"}. Изменить`}
+                className="-mb-2 flex h-9 items-center gap-1 rounded-lg outline-none focus-visible:bg-accent/12"
+              >
+                Тема: <span className={picked && "font-medium text-accent"}>{picked ?? "не выбрана"}</span>
+                <ChevronDown className="size-3.5 opacity-70" />
+              </button>
+            </PickMenu>
+          )
+        }
+      />
       <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={suggestion} aria-label="Название" />
-      {!!shelf.topics?.length && (
-        <div role="group" aria-label="Тема" className="flex flex-wrap items-center gap-1.5">
-          <span className="px-1 text-sm text-muted">Тема</span>
-          {shelf.topics.map((t) => (
-            <Chip key={t} active={topic === t} onClick={() => setTopic(topic === t ? null : t)} className="px-3 py-1.5 text-xs">
-              {t}
-            </Chip>
-          ))}
-        </div>
-      )}
       {blocks.map((id, i) => from.includes(id) && (
         <BlockShell key={`${id}:${nthOf(blocks, i)}`} id={id} title={formBlockTitle(blocks, i)} onRemove={() => form.removeAt(i)}>
           {body(id, i)}

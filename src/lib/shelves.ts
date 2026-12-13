@@ -33,19 +33,19 @@ export function topicOf(item: Item, shelves: Shelf[]): string | undefined {
   return item.category && shelfOf(item, shelves).topics?.includes(item.category) ? item.category : undefined;
 }
 
-const WORDS: Record<string, { many: string; one: string; fresh: string }> = {
-  song: { many: "Произведения", one: "Произведение", fresh: "Новое произведение" },
-  technique: { many: "Упражнения", one: "Упражнение", fresh: "Новое упражнение" },
-  lick: { many: "Лики", one: "Лик", fresh: "Новый лик" },
-  theory: { many: "Уроки", one: "Урок", fresh: "Новый урок" },
+const WORDS: Record<string, { many: string; one: string; lead: string }> = {
+  song: { many: "Произведения", one: "Произведение", lead: "Новое" },
+  technique: { many: "Упражнения", one: "Упражнение", lead: "Новое" },
+  lick: { many: "Лики", one: "Лик", lead: "Новый" },
+  theory: { many: "Уроки", one: "Урок", lead: "Новый" },
 };
 
-/** What one item is called. Only known for the original names; a name of the user's own can't be put in the singular. */
-export function wordsOf(shelf: Shelf): { one: string; fresh: string; remove: string } {
+/** What one item is called; `fresh` is the new one's heading, its second word the section's. Only known for the original names; a name of the user's own can't be put in the singular. */
+export function wordsOf(shelf: Shelf): { one: string; fresh: [string, string]; remove: string } {
   const w = WORDS[shelf.id];
   return w && w.many === shelf.title
-    ? { one: w.one, fresh: w.fresh, remove: w.one.toLowerCase() }
-    : { one: shelf.title, fresh: "Новая карточка", remove: "карточку" };
+    ? { one: w.one, fresh: [w.lead, w.one.toLowerCase()], remove: w.one.toLowerCase() }
+    : { one: shelf.title, fresh: ["Новое в", `«${shelf.title}»`], remove: "карточку" };
 }
 
 /** A name for an item left untitled: "Упражнение 7", "Лик 2". */

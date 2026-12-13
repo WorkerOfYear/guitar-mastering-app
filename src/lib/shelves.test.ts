@@ -31,7 +31,8 @@ describe("sections", () => {
   it("names untitled items, with the singular only for the original names", () => {
     expect(defaultTitle([item({ type: "lick" }), item({ type: "song" })], by("lick"), shelves)).toBe("Лик 2");
     expect(defaultTitle([], jam, shelves)).toBe("Джемы 1");
-    expect(wordsOf({ ...by("lick"), title: "Фразы" }).fresh).toBe("Новая карточка");
+    expect(wordsOf(by("lick")).fresh).toEqual(["Новый", "лик"]);
+    expect(wordsOf({ ...by("lick"), title: "Фразы" }).fresh).toEqual(["Новое в", "«Фразы»"]);
   });
 
   it("a new base changes the section's items and keeps them in it", () => {
