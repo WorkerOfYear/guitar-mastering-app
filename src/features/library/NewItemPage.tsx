@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { LoaderCircle, Plus } from "lucide-react";
@@ -48,12 +48,25 @@ export function NewItemPage() {
   const video = videoLinks.first?.video ?? null;
   const videoError = videoLinks.error;
 
+  // The video's title goes into the field, to be corrected there. A name the user typed or corrected stays.
+  const filled = useRef("");
+  const fillTitle = (next: string) => {
+    const last = filled.current;
+    filled.current = next;
+    setTitle((now) => (!now.trim() || now === last ? next : now));
+  };
+
   useEffect(() => {
     setVideoTitle(null);
+    fillTitle("");
     // Instagram's oEmbed needs an app token, so only YouTube gives a title (of the first video).
     if (!video?.youtubeId || !videoLinks.first) return;
     const ctl = new AbortController();
-    void youtubeTitle(videoLinks.first.link, ctl.signal).then((t) => !ctl.signal.aborted && setVideoTitle(t));
+    void youtubeTitle(videoLinks.first.link, ctl.signal).then((t) => {
+      if (ctl.signal.aborted) return;
+      setVideoTitle(t);
+      fillTitle(t ?? "");
+    });
     return () => ctl.abort();
   }, [video?.youtubeId]);
 
